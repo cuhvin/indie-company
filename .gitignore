@@ -1,0 +1,5 @@
+node_modules/
+output/video/*.frames/
+*.log
+.DS_Store
+reviews/.qa-preview.mp4

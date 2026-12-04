@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidewright: Out January 14, 2027</title>
+<meta name="description" content="Pull the tide. Light the way home. A pixel-art puzzle-platformer where the sea level is your jump button.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --night: #0b0e1a; --navy: #1b2340; --sea: #2e3f6e; --sea-mid: #3f6fa8; --sea-light: #6fb3d9;
+    --foam: #c8f0ff; --white: #f4f1de; --gold: #f2c14e; --orange: #e07a3f; --rust: #a8402f;
+    --pixel: 'Press Start 2P', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--white); font: 16px/1.6 Inter, system-ui, sans-serif; }
+  a { color: var(--gold); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header { border-bottom: 2px solid var(--navy); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  .logo { font-family: var(--pixel); font-size: 14px; color: var(--gold); text-shadow: 2px 2px 0 var(--rust); letter-spacing: 1px; }
+  .studio { font-size: 13px; color: var(--sea-light); }
+  h1 { font-family: var(--pixel); font-size: clamp(26px, 6vw, 52px); color: var(--gold); text-shadow: 4px 4px 0 var(--rust); margin: 36px 0 8px; letter-spacing: 2px; }
+  .tagline { font-family: var(--pixel); font-size: 12px; color: var(--foam); margin: 0 0 24px; line-height: 2; }
+  .hero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
+  video { width: 100%; aspect-ratio: 16 / 9; display: block; background: #000; image-rendering: pixelated; border: 2px solid var(--sea); }
+  .panel { background: var(--navy); border: 2px solid var(--sea); padding: 20px; }
+  .panel p { margin: 0 0 14px; font-size: 15px; }
+  .meta { font-size: 13px; color: var(--sea-light); display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 16px 0; }
+  .meta b { color: var(--white); font-weight: 600; }
+  .btn { display: block; width: 100%; text-align: center; font-family: var(--pixel); font-size: 13px; padding: 16px; border: 0; cursor: pointer;
+         background: var(--gold); color: var(--night); box-shadow: 4px 4px 0 var(--rust); text-decoration: none; }
+  .btn:hover { background: var(--white); }
+  .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--rust); }
+  .btn.done { background: var(--sea-light); }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .tags span { font-size: 12px; background: var(--sea); color: var(--foam); padding: 3px 8px; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 24px 0 8px; }
+  .shots img { width: 100%; display: block; image-rendering: pixelated; border: 2px solid var(--navy); cursor: zoom-in; }
+  .shots img:hover { border-color: var(--gold); }
+  h2 { font-family: var(--pixel); font-size: 15px; color: var(--gold); margin: 48px 0 16px; letter-spacing: 1px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 32px; }
+  .about p { max-width: 62ch; }
+  .features { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .features li { padding-left: 28px; position: relative; }
+  .features li::before { content: ""; position: absolute; left: 4px; top: 8px; width: 10px; height: 10px; background: var(--gold); box-shadow: 2px 2px 0 var(--rust); }
+  .features b { color: var(--foam); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 6px 0; border-bottom: 1px solid var(--navy); vertical-align: top; }
+  td:first-child { color: var(--sea-light); width: 40%; }
+  footer { margin-top: 64px; padding: 24px 0 40px; border-top: 2px solid var(--navy); font-size: 13px; color: var(--sea-light); }
+  dialog { border: 2px solid var(--gold); padding: 0; background: #000; max-width: 96vw; }
+  dialog img { display: block; width: min(1280px, 94vw); image-rendering: pixelated; }
+  dialog::backdrop { background: rgba(11, 14, 26, .9); }
+  @media (max-width: 760px) { .hero, .cols { grid-template-columns: 1fr; } h1 { margin-top: 24px; } }
+</style>
+</head>
+<body>
+<header><div class="wrap"><span class="logo">TIDEWRIGHT</span><span class="studio">by Pixel Forge Studio</span></div></header>
+
+<main class="wrap">
+  <h1>TIDEWRIGHT</h1>
+  <p class="tagline">Pull the tide. Light the way home.</p>
+
+  <section class="hero">
+    <video src="trailer.mp4" poster="shots/shot-37.png" controls playsinline preload="metadata"></video>
+    <aside class="panel">
+      <p>The lighthouse has gone dark and a storm is coming. As Wren, the keeper's apprentice, pull the
+         tide in and out to walk the sea floor, float over reefs and climb back to the lamp.</p>
+      <div class="meta">
+        <span>Release</span><b>January 14, 2027</b>
+        <span>Platforms</span><b>PC &amp; Mac</b>
+        <span>Genre</span><b>Puzzle-platformer</b>
+        <span>Developer</span><b>Pixel Forge Studio</b>
+      </div>
+      <button class="btn" id="wish" type="button">&#9733; WISHLIST</button>
+      <div class="tags">
+        <span>Puzzle Platformer</span><span>Pixel Graphics</span><span>2D</span><span>Atmospheric</span>
+        <span>Chiptune</span><span>Cozy</span><span>Singleplayer</span>
+      </div>
+    </aside>
+  </section>
+
+  <section class="shots" aria-label="Screenshots">
+    <img src="shots/shot-14.png" alt="Low tide: Wren walks the drained sea floor under a sunken arch">
+    <img src="shots/shot-21.png" alt="High tide: Wren sails a dinghy toward the dark lighthouse">
+    <img src="shots/shot-25.png" alt="The drowned rooftops of Old Gullwick at sunset">
+    <img src="shots/shot-27.png" alt="A tide puzzle: chained crates rise with the water into a staircase">
+    <img src="shots/shot-33.png" alt="The lighthouse lamp relit">
+    <img src="shots/shot-37.png" alt="Tidewright title card">
+  </section>
+
+  <div class="cols">
+    <section class="about">
+      <h2>ABOUT THIS GAME</h2>
+      <p>On the night the Gullwick Light went out, the fishing boats were still at sea.</p>
+      <p>Wren is only the keeper's apprentice, but Wren holds an old brass gauge that makes the tide listen.
+         Drain the bay and the sea floor opens up: sunken stairs, coral arches and the drowned rooftops of
+         Old Gullwick. Flood it again and everything that floats rises with you: crates, buoys and your
+         own patched-up dinghy.</p>
+      <p>Every room is one question: <b>where should the sea be?</b></p>
+
+      <h2>FEATURES</h2>
+      <ul class="features">
+        <li><b>The sea is your jump button.</b> Raise and lower the water of the whole screen in real time. A puzzle is solved when the tide sits in the right place.</li>
+        <li><b>Two worlds in one map.</b> Every region changes completely between low tide and high tide.</li>
+        <li><b>A lantern in the dark.</b> Light your way through the Kelp Caves and relight the coast's lighthouses as checkpoints.</li>
+        <li><b>Creatures that read the tide.</b> Scuttlecrabs, kelp-eels and drift-jellies each react to water in their own way.</li>
+        <li><b>A storm finale</b> where the waves set the rhythm and you play against them.</li>
+        <li><b>"Gullwick Light"</b>, an original chiptune soundtrack on square, triangle and noise channels.</li>
+        <li>5 regions, ~60 hand-built rooms, 4–6 hours, plus the harder <b>Spring Tide</b> mode.</li>
+      </ul>
+    </section>
+
+    <aside>
+      <h2>SYSTEM REQUIREMENTS</h2>
+      <table>
+        <tr><td>OS</td><td>Windows 10 / macOS 12</td></tr>
+        <tr><td>Processor</td><td>1.6 GHz dual core</td></tr>
+        <tr><td>Memory</td><td>2 GB RAM</td></tr>
+        <tr><td>Graphics</td><td>OpenGL 3.3</td></tr>
+        <tr><td>Storage</td><td>300 MB</td></tr>
+      </table>
+      <h2>LANGUAGES</h2>
+      <table>
+        <tr><td>Interface &amp; subtitles</td><td>English, Español, Français, Deutsch, Português (BR)</td></tr>
+      </table>
+    </aside>
+  </div>
+</main>
+
+<footer><div class="wrap">© 2026 Pixel Forge Studio. Tidewright is an original game; all art and music made in-house.</div></footer>
+
+<dialog id="zoom"><img alt=""></dialog>
+<script>
+  const wish = document.getElementById('wish');
+  let wished = false;
+  try { wished = localStorage.getItem('tidewright-wish') === '1'; } catch (e) {}
+  const paint = () => { wish.textContent = wished ? '✓ ON YOUR WISHLIST' : '★ WISHLIST'; wish.classList.toggle('done', wished); };
+  wish.addEventListener('click', () => { wished = !wished; try { localStorage.setItem('tidewright-wish', wished ? '1' : '0'); } catch (e) {} paint(); });
+  paint();
+  const dlg = document.getElementById('zoom'), big = dlg.querySelector('img');
+  document.querySelectorAll('.shots img').forEach((im) => im.addEventListener('click', () => { big.src = im.src; big.alt = im.alt; dlg.showModal(); }));
+  dlg.addEventListener('click', () => dlg.close());
+</script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidebell Store Page</title>
+<meta name="description" content="Ring the tide. Raise the town. A pixel-art puzzle-platformer about a bell that moves the sea. Coming January 2027.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Saltmarrow Dusk — same 16-colour palette as the game */
+    --ink: #0b0e1a; --navy: #1b2340; --deep: #2b3f6b; --sea: #3f6f9a; --shallow: #5fa8c4;
+    --foam: #a6e0e0; --cream: #f4f1de; --gold: #f2c14e; --orange: #d9822b; --rust: #9c3d2e;
+    --stone: #6b5b8a; --pink: #c98bb9; --kelp: #5a7a3a; --moss: #9bbf5a;
+    --pixel: 'Silkscreen', ui-monospace, monospace;
+    --body: 'Inter', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--ink); }
+  body {
+    margin: 0; color: var(--cream); font: 16px/1.6 var(--body);
+    background:
+      linear-gradient(180deg, var(--navy) 0, var(--ink) 520px),
+      var(--ink);
+  }
+  a { color: var(--gold); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; }
+  .brand { font: 700 14px var(--pixel); letter-spacing: .08em; color: var(--foam); text-decoration: none; }
+  .brand span { color: var(--gold); }
+  nav a { font: 12px var(--pixel); color: var(--pink); text-decoration: none; margin-left: 18px; }
+
+  h1.logo {
+    font: 700 clamp(40px, 9vw, 84px)/1 var(--pixel); margin: 12px 0 4px; letter-spacing: .02em;
+    background: linear-gradient(180deg, var(--cream) 0 18%, var(--gold) 18% 58%, var(--orange) 58%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(3px 3px 0 var(--navy)) drop-shadow(-1px -1px 0 var(--ink)) drop-shadow(1px 1px 0 var(--ink));
+  }
+  .tagline { font: 14px var(--pixel); color: var(--foam); margin: 0 0 22px; }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+  .video { border: 4px solid var(--ink); outline: 2px solid var(--stone); background: var(--ink); }
+  .video video { display: block; width: 100%; aspect-ratio: 16/9; image-rendering: pixelated; }
+
+  .buy { background: var(--navy); border: 2px solid var(--stone); padding: 18px; }
+  .buy img { width: 100%; display: block; image-rendering: pixelated; border: 2px solid var(--ink); }
+  .buy p.short { font-size: 14px; color: #d9d5e8; margin: 14px 0; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin: 0 0 16px; }
+  .facts dt { color: var(--pink); font: 11px/1.9 var(--pixel); }
+  .facts dd { margin: 0; }
+  .btn {
+    display: block; width: 100%; border: 0; cursor: pointer; text-align: center; text-decoration: none;
+    font: 700 16px var(--pixel); letter-spacing: .05em; padding: 14px 12px; color: var(--ink);
+    background: var(--gold); box-shadow: inset 0 -4px 0 var(--orange), 0 4px 0 var(--ink);
+  }
+  .btn:hover { background: var(--cream); }
+  .btn:active { transform: translateY(2px); box-shadow: inset 0 -2px 0 var(--orange), 0 2px 0 var(--ink); }
+  .btn[aria-pressed="true"] { background: var(--moss); box-shadow: inset 0 -4px 0 var(--kelp), 0 4px 0 var(--ink); }
+  .btn-note { font-size: 12px; color: var(--foam); text-align: center; margin: 10px 0 0; min-height: 1.2em; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .tags span { font: 10px var(--pixel); background: var(--deep); color: var(--foam); padding: 3px 7px; }
+
+  section { padding: 40px 0 0; }
+  h2 { font: 700 20px var(--pixel); color: var(--gold); margin: 0 0 14px; letter-spacing: .04em; }
+  h2::before { content: "▮ "; color: var(--orange); }
+  .about { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; }
+  .about p { margin: 0 0 14px; color: #e6e2d3; }
+  .about strong { color: var(--foam); }
+
+  .mechanic { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 8px 0 18px; }
+  .mechanic div { background: var(--navy); border-left: 4px solid var(--shallow); padding: 12px 14px; }
+  .mechanic div:last-child { border-color: var(--orange); }
+  .mechanic b { font: 700 13px var(--pixel); display: block; color: var(--cream); margin-bottom: 4px; }
+  .mechanic span { font-size: 14px; color: #cfd6e6; }
+
+  .shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .shots figure { margin: 0; }
+  .shots img { width: 100%; display: block; image-rendering: pixelated; border: 2px solid var(--stone); }
+  .shots figcaption { font: 11px var(--pixel); color: var(--pink); margin-top: 6px; }
+
+  ul.features { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+  ul.features li { padding-left: 22px; position: relative; color: #e6e2d3; font-size: 15px; }
+  ul.features li::before { content: ""; position: absolute; left: 0; top: .5em; width: 10px; height: 10px; background: var(--gold); box-shadow: 2px 2px 0 var(--orange); }
+  ul.features b { color: var(--cream); }
+
+  .districts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .districts div { padding: 14px 10px 12px; min-height: 110px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .districts b { font: 700 12px var(--pixel); color: var(--cream); }
+  .districts small { font-size: 12px; color: var(--cream); opacity: .85; line-height: 1.35; margin-top: 4px; }
+  .d1 { background: linear-gradient(180deg, var(--navy), var(--stone) 60%, var(--pink)); }
+  .d2 { background: linear-gradient(180deg, var(--ink), var(--navy) 50%, var(--kelp)); }
+  .d3 { background: linear-gradient(180deg, var(--navy), var(--stone) 50%, var(--rust)); }
+  .d4 { background: linear-gradient(180deg, var(--ink), #4a2a2a 50%, var(--orange)); }
+  .d5 { background: linear-gradient(180deg, var(--ink), var(--ink) 60%, var(--navy)); outline: 1px solid var(--deep); }
+
+  .sysreq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-size: 13px; }
+  .sysreq div { background: var(--navy); padding: 12px 14px; }
+  .sysreq b { font: 700 12px var(--pixel); color: var(--foam); display: block; margin-bottom: 4px; }
+
+  footer { margin-top: 56px; padding: 24px 0 40px; border-top: 2px solid var(--navy); font-size: 13px; color: var(--stone); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 860px) {
+    .hero, .about { grid-template-columns: 1fr; }
+    .districts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .shots, .sysreq { grid-template-columns: 1fr; }
+    ul.features, .mechanic { grid-template-columns: 1fr; }
+    nav { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#">QUIET HARBOR <span>GAMES</span></a>
+    <nav><a href="#about">About</a><a href="#features">Features</a><a href="#districts">World</a><a href="#specs">Specs</a></nav>
+  </header>
+
+  <h1 class="logo">TIDEBELL</h1>
+  <p class="tagline">Ring the tide. Raise the town.</p>
+
+  <div class="hero">
+    <div class="video">
+      <video src="trailer.mp4" poster="key-art.png" controls playsinline preload="metadata"></video>
+    </div>
+    <aside class="buy">
+      <img src="poster.png" alt="Tidebell key art: the golden bell above the TIDEBELL logo over a moonlit sea">
+      <p class="short">Saltmarrow sank a hundred years ago, but its bell still remembers. Ring once to raise the tide, ring twice to drain it. Float crates to rooftops, walk the sunken streets and wake what sleeps below.</p>
+      <dl class="facts">
+        <dt>Release</dt><dd>January 2027</dd>
+        <dt>Developer</dt><dd>Quiet Harbor Games</dd>
+        <dt>Genre</dt><dd>Puzzle-platformer, exploration</dd>
+        <dt>Platforms</dt><dd>Windows · macOS · Linux</dd>
+      </dl>
+      <button class="btn" id="wish" aria-pressed="false">♥ Wishlist</button>
+      <p class="btn-note" id="wish-note" aria-live="polite"></p>
+      <div class="tags">
+        <span>Puzzle Platformer</span><span>Pixel Graphics</span><span>Atmospheric</span><span>Underwater</span><span>Chiptune</span><span>Cute</span>
+      </div>
+    </aside>
+  </div>
+
+  <section id="about" class="about">
+    <div>
+      <h2>About this game</h2>
+      <p>A hundred years ago the island town of <strong>Saltmarrow</strong> slipped beneath the waves. Its streets are full of kelp, its chapels are full of fish, and the only one left is <strong>Wren</strong>, the bell-ringer's apprentice, in a yellow raincoat that's a size too big.</p>
+      <p>High in the old tower, Wren finds that the great bell still remembers its song. <strong>Each chime moves the sea.</strong></p>
+      <div class="mechanic">
+        <div><b>Ring once ▲</b><span>The tide rises. Crates, rafts and sleeping turtles float up with it and carry you to rooftops you could never reach.</span></div>
+        <div><b>Ring twice ▼</b><span>The tide drains. Walk the sunken streets, open doors that have been closed for a century, and see what the water was hiding.</span></div>
+      </div>
+      <p>But every tide level helps someone. Eels hunt while the water is high, and crabs roam while it's low. You can't fight them, so you strand the swimmers and flood out the crawlers. Pick the right tide, at the right moment, standing in the right place.</p>
+    </div>
+    <div class="shots" style="grid-template-columns:1fr">
+      <figure><img src="shot-tower.png" alt="The bell tower after the sea drains, showing the drowned town"><figcaption>The bell remembers</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Screenshots</h2>
+    <div class="shots">
+      <figure><img src="shot-raise.png" alt="Gameplay: Wren rides a floating crate up the rising tide"><figcaption>Raise the tide, ride the crate</figcaption></figure>
+      <figure><img src="shot-eel.png" alt="Gameplay: Wren swims by lantern light while an eel gives chase"><figcaption>Dodge what swims</figcaption></figure>
+      <figure><img src="poster.png" alt="Title card"><figcaption>Coming January 2027</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Features</h2>
+    <ul class="features">
+      <li><b>One bell, one sea.</b> Every puzzle comes down to raising and lowering the water, about 90 handcrafted rooms built around one verb.</li>
+      <li><b>Echo Bells</b> teach new tones: freeze the tide into walls, start currents, flip high and low tide, or ring bells in other rooms.</li>
+      <li><b>Dive by lantern light.</b> Plan each dive before your lantern runs low.</li>
+      <li><b>Something is breathing under the town.</b> Its breathing moves the tide too.</li>
+      <li><b>A chiptune score tuned to the bell.</b> Every ring is in key.</li>
+      <li><b>Built to be accessible:</b> adjustable timers, one-button ringing, full remapping and a colour-blind-safe tide meter.</li>
+    </ul>
+  </section>
+
+  <section id="districts">
+    <h2>Five drowned districts</h2>
+    <div class="districts">
+      <div class="d1"><b>Belfry</b><small>The tower and its rooftops. Learn the song.</small></div>
+      <div class="d2"><b>Kelpwood</b><small>An overgrown market where kelp grabs swimmers.</small></div>
+      <div class="d3"><b>Coral Nave</b><small>A cathedral full of coral and echoes.</small></div>
+      <div class="d4"><b>Lantern Docks</b><small>Moored ships, currents, big floaters.</small></div>
+      <div class="d5"><b>The Deep</b><small>Something down here is breathing.</small></div>
+    </div>
+  </section>
+
+  <section id="specs">
+    <h2>Details &amp; system requirements</h2>
+    <div class="sysreq">
+      <div><b>Playtime</b>6–8 hours · about 12 for 100%<br>Full gamepad support<br>English at launch</div>
+      <div><b>Minimum</b>64-bit Windows 10 / macOS 12 / Ubuntu 22.04<br>2 GB RAM · OpenGL 3.3<br>300 MB storage</div>
+      <div><b>Accessibility</b>Lantern timer off/slow · Tide slow-mo<br>One-button ring · Full remapping<br>Colour-blind-safe UI</div>
+    </div>
+  </section>
+
+  <footer>
+    <span>© 2026 Quiet Harbor Games. Tidebell is an original work.</span>
+    <span>Trailer art, animation &amp; music: made in-house, 16 colours, 320×180.</span>
+  </footer>
+</div>
+<script>
+  // Demo wishlist toggle (stored per-browser only).
+  const btn = document.getElementById('wish'), note = document.getElementById('wish-note');
+  const set = on => {
+    btn.setAttribute('aria-pressed', on);
+    btn.textContent = on ? '✓ Wishlisted' : '♥ Wishlist';
+    note.textContent = on ? "Thanks! We'll ring you when the tide comes in." : '';
+  };
+  try { set(localStorage.getItem('tidebell-wish') === '1'); } catch (e) {}
+  btn.addEventListener('click', () => {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    set(on);
+    try { localStorage.setItem('tidebell-wish', on ? '1' : '0'); } catch (e) {}
+  });
+</script>
+</body>
+</html>

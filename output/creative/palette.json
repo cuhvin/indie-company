@@ -1,0 +1,19 @@
+{
+  "name": "Gloamwick Midnight",
+  "colors": {
+    "bg_dark": "#101329",
+    "sky": "#28345c",
+    "moon": "#f6d889",
+    "stone": "#4b4968",
+    "stone_light": "#77739a",
+    "metal": "#9a704f",
+    "metal_light": "#d09a58",
+    "hero_main": "#e85d75",
+    "hero_shadow": "#8f304f",
+    "lantern": "#ffd36a",
+    "shadow": "#1b1b35",
+    "bottle": "#8ee3c0",
+    "accent": "#f08c5b",
+    "text": "#fff1c7"
+  }
+}

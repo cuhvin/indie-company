@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duskbound Delivery — Launch Trailer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #screen {
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    width: min(100vw, 177.78vh); height: min(56.25vw, 100vh);
+  }
+  #play {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    font: bold 16px monospace; color: #fff1c7; background: #101329;
+    border: 2px solid #ffd36a; padding: 8px 16px; cursor: pointer;
+  }
+  #play[hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="180"></canvas>
+<button id="play" hidden>&#9654; PLAY WITH MUSIC</button>
+<script>
+'use strict';
+// SHOT TABLE  (storyboard: output/creative/storyboard.md, 36.0 s @ 30 fps = 1080 frames)
+//  #  start  end    function  draws
+//  1   0.0   3.0   shot1    Nix runs on rooftop, lantern lights brass post, post shadow lies across
+//                           the 2-tile gap, SWAP blink at 2.0 (shake), Nix runs on.  "LIGHT MAKES A WAY"
+//  2   3.0   8.0   shot2    Parallax side-scroll: moon, far roofs, clock tower (frozen at 12), stacked
+//                           near roofs with exactly 3 lit windows, quay + canal, sleeping bell machine;
+//                           Nix walks carrying a daylight bottle.             "THE TOWN SLEEPS"
+//  3   8.0  13.0   shot3    Rooftop puzzle: lantern on crate -> crate shadow slides down to lower ledge;
+//                           lantern on post -> tall shadow ramp up to high roof; Nix hops on crate.
+//                                                                      "MAKE YOUR OWN SHORTCUTS"
+//  4  13.0  18.0   shot4    Gate slams (shake 13.4). Swap with crate shadow (14.0), light bell-post,
+//                           its shadow lands behind gate, swap (16.0), copies dissolve, run to tower.
+//                                                                            "SWAP WITH SHADOWS"
+//  5  18.0  23.0   shot5    Bottle into bell machine socket, mint/gold pulse (19.5), gears turn, canal
+//                           rises, lift rises to roof, dawn glow + 3 sparkles at 21.0, route path.
+//                                                                             "DELIVER THE DAWN"
+//  6  23.0  27.0   shot6    One clock-tower room, whip-pan per second (kick 23/24/25/26): key lands on
+//                           crate shadow; post shadow blocks laser; swap through closing door; Nix
+//                           drops beside the bell.                         "THINK IN TWO PLACES"
+//  7  27.0  32.0   shot7    Title: moon, giant shadow clock (ticks once at 28.6), Nix (2x) on roof,
+//                           lantern beam reveals 3x pixel-font title 27.2-28.4, holds to 32.0.
+//                                                                           "DUSKBOUND DELIVERY"
+//  8  32.0  36.0   shot8    Nix tosses glowing parcel toward camera, it bursts into a sunburst (33.0),
+//                           CTA band, lantern icon bottom-right, final sparkle.
+//                                                                    "WISHLIST — OUT NEXT MONTH"
+
+// ---------- palette (pasted from output/creative/palette.json) ----------
+const P = {
+  bg_dark: '#101329', sky: '#28345c', moon: '#f6d889', stone: '#4b4968', stone_light: '#77739a',
+  metal: '#9a704f', metal_light: '#d09a58', hero_main: '#e85d75', hero_shadow: '#8f304f',
+  lantern: '#ffd36a', shadow: '#1b1b35', bottle: '#8ee3c0', accent: '#f08c5b', text: '#fff1c7',
+};
+const W = 320, H = 180, FPS = 30, DUR = 36;
+window.TRAILER = { fps: FPS, duration: DUR };
+
+const cv = document.getElementById('screen');
+const ctx = cv.getContext('2d', { willReadFrequently: false });
+ctx.imageSmoothingEnabled = false;
+let FR = 0; // frame index of the current drawFrame call (derived from t only)
+
+// ---------- helpers ----------
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, p) => a + (b - a) * p;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+// like seg, but -1 outside [a,b] so one-shot effects draw nothing before/after their window
+const win = (t, a, b) => (t < a || t > b ? -1 : (t - a) / (b - a));
+const eOut = (p) => 1 - (1 - p) * (1 - p);
+const eIn = (p) => p * p;
+const eIO = (p) => (p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p));
+
+function R(x, y, w, h, c) {
+  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = c; ctx.fillRect(x, y, w, h);
+}
+function dot(x, y, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
+
+// seeded integer hash -> [0,1)   (deterministic PRNG keyed on frame / index / position)
+function hash(a, b = 0, c = 0) {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul((b | 0) + 0x3c6ef372, 0x165667b1) ^ Math.imul((c | 0) + 0x5bd1e995, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+let SHAKE = [0, 0];
+function shake(amp) {
+  if (amp <= 0) { SHAKE = [0, 0]; ctx.setTransform(1, 0, 0, 1, 0, 0); return; }
+  SHAKE = [Math.round((hash(FR, 11) * 2 - 1) * amp), Math.round((hash(FR, 12) * 2 - 1) * amp)];
+  ctx.setTransform(1, 0, 0, 1, SHAKE[0], SHAKE[1]);
+}
+function unshake() { ctx.setTransform(1, 0, 0, 1, 0, 0); }
+const pulseAmp = (lt, t0, dur, amp) => (lt >= t0 && lt < t0 + dur ? Math.ceil(amp * (1 - (lt - t0) / dur)) : 0);
+
+function disc(cx, cy, r, c) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  for (let dy = -r; dy <= r; dy++) {
+    const w = Math.floor(Math.sqrt(r * r - dy * dy + r * 0.8));
+    R(cx - w, cy + dy, 2 * w + 1, 1, c);
+  }
+}
+function line(x0, y0, x1, y1, c, th = 1) {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let i = 0; i <= n; i++) R(Math.round(lerp(x0, x1, i / n)), Math.round(lerp(y0, y1, i / n)), th, th, c);
+}
+function glow(cx, cy, r, c = P.lantern, k = 0.5) {
+  const r0 = Math.ceil(r), X0 = Math.round(cx), Y0 = Math.round(cy);
+  ctx.fillStyle = c;
+  for (let dy = -r0; dy <= r0; dy++) for (let dx = -r0; dx <= r0; dx++) {
+    const d = Math.hypot(dx, dy) / r; if (d >= 1) continue;
+    const X = X0 + dx, Y = Y0 + dy;
+    if (bayer(X + ((FR >> 3) & 1), Y) < k * (1 - d) * (1 - d)) ctx.fillRect(X, Y, 1, 1);
+  }
+}
+// dithered horizontal band: density(y) in 0..1
+function ditherBand(y0, y1, c, dens, x0 = 0, x1 = W) {
+  ctx.fillStyle = c;
+  for (let y = y0; y < y1; y++) {
+    const d = dens(y); if (d <= 0) continue;
+    for (let x = x0; x < x1; x++) if (bayer(x, y) < d) ctx.fillRect(x, y, 1, 1);
+  }
+}
+
+// ---------- pixel font 5x7 ----------
+const FONT = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+  G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.####'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  I: ['.###.', '..#..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  J: ['..###', '...#.', '...#.', '...#.', '#..#.', '#..#.', '.##..'],
+  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+  N: ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+  Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+  '—': ['.....', '.....', '.....', '#####', '.....', '.....', '.....'],
+  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+};
+const textW = (s, sc) => (s.length * 6 - 1) * sc;
+function drawText(s, x, y, sc, col, shCol, n = Infinity, sh = 1) {
+  const passes = shCol ? [[sh, sh, shCol], [0, 0, col]] : [[0, 0, col]];
+  for (const [ox, oy, c] of passes) {
+    ctx.fillStyle = c;
+    for (let i = 0; i < s.length && i < n; i++) {
+      const g = FONT[s[i]]; if (!g) continue;
+      const cx = x + i * 6 * sc;
+      for (let r = 0; r < 7; r++) for (let k = 0; k < 5; k++)
+        if (g[r][k] === '#') ctx.fillRect(cx + k * sc + ox, y + r * sc + oy, sc, sc);
+    }
+  }
+}
+// storyboard caption: 2x font (14 px tall) in a dark box, quick type-on
+function caption(s, lt, t0 = 0.12, y = 10) {
+  if (lt < t0) return;
+  const sc = 2, w = textW(s, sc), x = Math.floor((W - w) / 2);
+  const open = eOut(seg(lt, t0, t0 + 0.1));
+  const bw = Math.round((w + 14) * open), bx = Math.floor(W / 2 - bw / 2), bh = 7 * sc + 9;
+  R(bx, y - 4, bw, bh, P.bg_dark);
+  R(bx, y - 5, bw, 1, P.stone); R(bx, y - 4 + bh, bw, 1, P.stone);
+  if (open < 1) return;
+  R(bx, y - 5, 3, 1, P.lantern); R(bx + bw - 3, y - 5, 3, 1, P.lantern);
+  const n = Math.floor((lt - t0 - 0.1) / 0.02) + 1;
+  drawText(s, x, y, sc, P.text, P.hero_shadow, n, 1);
+  if (n < s.length) R(x + n * 6 * sc, y, 2 * sc, 7 * sc, P.lantern);
+}
+
+// ---------- sprites ----------
+// Nix: 10x16, faces right. R hood/cloak, r cloak shade, F face, K eyes/boots, A scarf, M/m satchel, B bottle glow
+const NIXC = { R: P.hero_main, r: P.hero_shadow, F: P.text, K: P.bg_dark, M: P.metal, m: P.metal_light, B: P.bottle, A: P.accent, L: P.lantern, k: P.metal, t: P.text };
+const NIX_TOP = [
+  '....RRR...',
+  '...RRRRR..',
+  '..RRRRRRR.',
+  '.rRRFFFFF.',
+  'rrRRFKFKF.',
+  'r.rRFFFFF.',
+  '...rRFFF..',
+  '...AAAAAA.',
+  '..rRRRRRRF',
+  '..rRMRRRR.',
+  '..rRmBRRR.',
+  '..rRRMRRR.',
+  '...rRRRR..',
+];
+const NIX_LEGS = {
+  stand: ['...rr.rr..', '...rr.rr..', '..KKK.KKK.'],
+  run0: ['..rr..rr..', '.rr....rr.', 'KK......KK'],
+  run1: ['....rrr...', '...rr.rr..', '...KK.KK..'],
+  tuck: ['..rr..rr..', '..KK..KK..', '..........'],
+};
+const LANT = ['.k.', 'mLm', 'mLm', 'mmm'];
+const BOTTLE = ['.kk.', '.BB.', 'BLLB', 'BLtB', 'BLLB', '.BB.'];
+
+function nixPixels(o) {
+  const rows = NIX_TOP.slice();
+  if (o.tail) { rows[3] = 'rrRRFFFFF.'; rows[4] = '.rRRFKFKF.'; rows[5] = '..rRFFFFF.'; }
+  if (o.blink) rows[4] = rows[4].replace(/K/g, 'F');
+  const legs = NIX_LEGS[o.legs || 'stand'];
+  const all = rows.concat(legs);
+  const px = [];
+  all.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] !== '.') px.push([c, r, NIXC[row[c]]]); });
+  const add = (g, c0, r0) => g.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] !== '.') px.push([c0 + c, r0 + r, NIXC[row[c]]]); });
+  if (o.bottle) add(BOTTLE, 6, 8);
+  if (o.lantern !== false) { if (o.aim) { add(LANT, 10, 5); px.push([9, 8, P.text]); } else add(LANT, 9, 9); }
+  return px;
+}
+function nixOrigin(x, y, o) {
+  const s = o.scale || 1;
+  return [Math.round(x - 5 * s), Math.round(y - 16 * s - (o.bob || 0) * s)];
+}
+function nixLantern(x, y, o = {}) {
+  const s = o.scale || 1, [sx, sy] = nixOrigin(x, y, o);
+  const col = o.aim ? 11 : 10, row = o.aim ? 6.5 : 10.5;
+  const mc = o.flip ? 9 - col : col;
+  return [sx + (mc + 0.5) * s, sy + row * s];
+}
+// x = centre, y = feet line
+function drawNix(x, y, o = {}) {
+  const s = o.scale || 1, px = nixPixels(o), [sx, sy] = nixOrigin(x, y, o);
+  const mc = (c) => (o.flip ? 9 - c : c);
+  if (o.shadow) {
+    const set = new Set(px.map((p) => (sx + mc(p[0])) + ',' + (sy + p[1])));
+    shadowShape((X, Y) => set.has(X + ',' + Y), sx - 4, sy - 1, sx + 13, sy + 17, o.diss || 0, 5);
+    return;
+  }
+  if (o.lantern !== false && o.glow !== false) { const [lx, ly] = nixLantern(x, y, o); glow(lx, ly, 8 * s, P.lantern, 0.45); }
+  for (const [c, r, col] of px) R(sx + mc(c) * s, sy + r * s, s, s, col);
+}
+const runLegs = (lt, rate = 10) => (Math.floor(lt * rate) % 2 ? 'run1' : 'run0');
+const walkLegs = (lt, rate = 8) => ['run0', 'stand', 'run1', 'stand'][Math.floor(lt * rate) % 4];
+
+// usable shadow copy: dark fill + marching mint outline; diss 0..1 dissolves it
+function shadowShape(inside, x0, y0, x1, y1, diss = 0, seed = 1) {
+  x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1);
+  for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
+    if (inside(X, Y)) {
+      if (diss > 0 && hash(X - x0, Y - y0, seed) < diss) continue;
+      dot(X, Y, hash(X - x0, Y - y0, (FR >> 2) + 77) > 0.985 ? P.bottle : P.shadow);
+    } else if (inside(X - 1, Y) || inside(X + 1, Y) || inside(X, Y - 1) || inside(X, Y + 1)) {
+      if (diss > 0 && hash(X - x0 + 99, Y - y0, seed) < diss * 1.25) continue;
+      dot(X, Y, (X + Y + (FR >> 1)) % 4 === 0 ? P.sky : P.bottle);
+    }
+  }
+}
+function shadowRect(x, y, w, h, diss = 0, seed = 1) {
+  x = Math.round(x); y = Math.round(y);
+  shadowShape((X, Y) => X >= x && X < x + w && Y >= y && Y < y + h, x - 1, y - 1, x + w, y + h, diss, seed);
+}
+// shadow of a bell-post: pole + bell blob
+function shadowBellPost(x, baseY, h, diss = 0, grow = 1) {
+  const top = baseY - h * grow;
+  shadowShape((X, Y) => {
+    if (Y >= baseY || Y < top) return false;
+    if (X >= x - 1 && X <= x + 1) return true;
+    const by = Y - (baseY - h); // bell region near top
+    return grow > 0.8 && by >= 0 && by < 9 && Math.abs(X - (x + 5)) <= 1 + (by >> 1) && Y >= top;
+  }, x - 4, top - 1, x + 12, baseY, diss, 9);
+  if (grow > 0.8) shadowRect(x - 1, top - 2, 9, 2, diss, 10);
+}
+
+// swap blink: column of light + ring + mint sparks
+function blink(x, y, p) {
+  if (p < 0 || p > 1) return;
+  const cy = y - 8, w = Math.max(1, Math.round(8 * (1 - p)));
+  if (p < 0.6) R(x - w / 2, cy - 22 * (1 - p), w, 44 * (1 - p), P.text);
+  const rr = 4 + p * 16;
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2 + hash(k, 3) * 0.4;
+    const s = p < 0.5 ? 2 : 1;
+    R(x + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.8, s, s, k % 2 ? P.bottle : P.text);
+  }
+  if (p < 0.7) {
+    const r2 = Math.round(p * 12);
+    for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2; dot(x + Math.cos(a) * r2, cy + Math.sin(a) * r2, P.bottle); }
+  }
+}
+// lantern beam cone (dithered)
+function beam(x0, y0, x1, y1, spread, strength = 1) {
+  if (strength <= 0) return;
+  const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy); if (L < 1) return;
+  const ux = dx / L, uy = dy / L, pad = spread + 2;
+  const bx0 = Math.floor(Math.min(x0, x1) - pad), bx1 = Math.ceil(Math.max(x0, x1) + pad);
+  const by0 = Math.floor(Math.min(y0, y1) - pad), by1 = Math.ceil(Math.max(y0, y1) + pad);
+  for (let Y = by0; Y <= by1; Y++) for (let X = bx0; X <= bx1; X++) {
+    const vx = X - x0, vy = Y - y0, u = vx * ux + vy * uy;
+    if (u < 0 || u > L) continue;
+    const v = Math.abs(-vx * uy + vy * ux), w = 0.8 + spread * u / L;
+    if (v > w) continue;
+    const core = v < w * 0.35;
+    if (bayer(X + (FR & 1), Y) < (core ? 0.8 : 0.35) * strength) dot(X, Y, core ? P.moon : P.lantern);
+  }
+}
+
+// ---------- scenery ----------
+function sky(horizon = 135) {
+  R(0, 0, W, H, P.bg_dark);
+  ditherBand(30, horizon, P.sky, (y) => ((y - 30) / (horizon - 30)) * 0.85);
+  R(0, horizon, W, H - horizon, P.sky);
+}
+function stars(camX = 0, n = 55, maxY = 105) {
+  for (let i = 0; i < n; i++) {
+    const x = Math.floor((((hash(i, 1) * W * 3 - camX * 0.08) % W) + W) % W);
+    const y = Math.floor(hash(i, 2) * maxY);
+    const tw = hash(i, Math.floor(FR / 6) + 1000);
+    const c = tw > 0.9 ? P.text : hash(i, 3) > 0.5 ? P.stone_light : P.stone;
+    dot(x, y, c);
+    if (tw > 0.975) { dot(x - 1, y, P.stone_light); dot(x + 1, y, P.stone_light); dot(x, y - 1, P.stone_light); dot(x, y + 1, P.stone_light); }
+  }
+}
+function moon(cx, cy, r) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  ctx.fillStyle = P.sky;
+  for (let dy = -r - 7; dy <= r + 7; dy++) for (let dx = -r - 7; dx <= r + 7; dx++) {
+    const d = Math.hypot(dx, dy);
+    if (d > r && d < r + 7 && bayer(cx + dx, cy + dy) < 0.5 * (1 - (d - r) / 7)) ctx.fillRect(cx + dx, cy + dy, 1, 1);
+  }
+  disc(cx, cy, r, P.moon);
+  disc(cx - Math.round(r * 0.35), cy - Math.round(r * 0.2), Math.max(1, Math.round(r * 0.22)), P.metal_light);
+  disc(cx + Math.round(r * 0.3), cy + Math.round(r * 0.35), Math.max(1, Math.round(r * 0.14)), P.metal_light);
+  disc(cx + Math.round(r * 0.4), cy - Math.round(r * 0.4), Math.max(1, Math.round(r * 0.08)), P.metal_light);
+}
+function skyline(camX, factor, baseY, col, seed, minH, maxH, bw) {
+  const off = camX * factor, i0 = Math.floor(off / bw) - 1, i1 = Math.floor((off + W) / bw) + 1;
+  for (let i = i0; i <= i1; i++) {
+    const x = Math.round(i * bw - off), h = Math.round(minH + hash(i, seed) * (maxH - minH));
+    const top = baseY - h, w = bw - (hash(i, seed + 1) > 0.6 ? 3 : 0);
+    R(x, top, w, H - top, col);
+    const rt = hash(i, seed + 2);
+    if (rt < 0.35) { for (let j = 1; w - 4 * j > 0; j++) R(x + 2 * j, top - j, w - 4 * j, 1, col); }
+    else if (rt < 0.6) R(x + w - 7, top - 6, 3, 6, col);
+  }
+}
+function canal(camX, y) {
+  R(0, y, W, H - y, P.sky);
+  R(0, y, W, 1, P.stone_light);
+  for (let k = 0; k < 26; k++) {
+    const xx = ((((hash(k, 40) * W * 2 - camX - FR * 0.6) % (W + 20)) + W + 20) % (W + 20)) - 10;
+    const yy = y + 3 + Math.floor(hash(k, 41) * (H - y - 4));
+    R(xx, yy, 3 + Math.floor(hash(k, 42) * 6), 1, (k + (FR >> 3)) % 3 ? P.stone : P.stone_light);
+  }
+}
+function roofBlock(x, y, w, h = H - y) {
+  x = Math.round(x); y = Math.round(y);
+  R(x, y, w, h, P.stone);
+  ctx.fillStyle = P.shadow;
+  for (let yy = y + 7, row = 0; yy < y + h; yy += 6, row++) {
+    ctx.fillRect(x, yy, w, 1);
+    for (let xx = x + (row % 2 ? 4 : 9); xx < x + w; xx += 10) ctx.fillRect(xx, yy + 1, 1, 5);
+  }
+  R(x, y, w, 2, P.stone_light);
+  R(x, y + 2, w, 1, P.shadow);
+}
+// brass lamppost, x = centre, h = pole height
+function post(x, baseY, h, lit) {
+  if (lit) glow(x, baseY - h - 3, 12, P.lantern, 0.5);
+  R(x - 3, baseY - 3, 7, 3, P.metal); R(x - 2, baseY - 4, 5, 1, P.metal_light);
+  R(x - 1, baseY - h, 3, h, P.metal); R(x - 1, baseY - h, 1, h, P.metal_light);
+  R(x - 3, baseY - h - 7, 7, 2, P.metal);
+  R(x - 2, baseY - h - 5, 5, 4, lit ? P.lantern : P.stone_light);
+  if (lit) R(x - 1, baseY - h - 4, 2, 2, P.text);
+  R(x - 3, baseY - h - 1, 7, 1, P.metal);
+  R(x, baseY - h - 8, 1, 1, P.metal_light);
+}
+function bell(cx, top, big, sway = 0) {
+  const ws = big ? [4, 8, 10, 12, 12, 14, 14, 16, 16, 18, 20, 22, 24] : [2, 4, 6, 6, 6, 8, 8, 10];
+  const n = ws.length;
+  ws.forEach((w, r) => {
+    const off = Math.round(sway * r / n), x = Math.round(cx - w / 2 + off);
+    R(x, top + r, w, 1, r === n - 1 ? P.metal : P.metal_light);
+    R(x + w - Math.max(1, Math.floor(w / 4)), top + r, Math.max(1, Math.floor(w / 4)), 1, P.metal);
+  });
+  R(cx - 1 + Math.round(sway * 1.3), top + n, 2, big ? 4 : 2, P.metal);
+}
+function bellPost(x, baseY, h, lit, sway = 0) {
+  if (lit) glow(x + 4, baseY - h + 4, 13, P.lantern, 0.5);
+  R(x - 3, baseY - 3, 7, 3, P.metal);
+  R(x - 1, baseY - h, 3, h, P.metal); R(x - 1, baseY - h, 1, h, P.metal_light);
+  R(x - 1, baseY - h - 2, 9, 2, P.metal);
+  bell(x + 5, baseY - h, false, sway);
+}
+function crate(x, y, lit) {
+  x = Math.round(x); y = Math.round(y);
+  if (lit) glow(x + 6, y + 6, 14, P.lantern, 0.35);
+  R(x, y, 12, 12, P.metal);
+  R(x, y, 12, 1, P.metal_light); R(x, y, 1, 12, P.metal_light);
+  R(x, y + 11, 12, 1, P.bg_dark); R(x + 11, y, 1, 12, P.bg_dark);
+  for (let i = 0; i < 8; i++) R(x + 2 + i, y + 9 - i, 1, 1, P.metal_light);
+  R(x + 2, y + 2, 1, 1, P.bg_dark); R(x + 9, y + 9, 1, 1, P.bg_dark);
+}
+function gear(cx, cy, r, teeth, a, col, hl) {
+  cx = Math.round(cx); cy = Math.round(cy);
+  for (let dy = -r - 1; dy <= r + 1; dy++) for (let dx = -r - 1; dx <= r + 1; dx++) {
+    const d = Math.hypot(dx, dy); if (d > r + 0.5) continue;
+    const ang = Math.atan2(dy, dx) + a, f = (ang / (Math.PI * 2)) * teeth, frac = f - Math.floor(f);
+    const tooth = frac < 0.5;
+    if (!(d <= r - 2 || tooth)) continue;
+    if (d < 1.5) continue;
+    let c = col;
+    if (d < 3.5) c = hl;
+    else if (d > r - 4 && d <= r - 2.5) c = hl;
+    else if (d < r - 4 && Math.abs(Math.sin((ang) * 2)) < 0.25) c = hl; // spokes
+    dot(cx + dx, cy + dy, c);
+  }
+}
+function clockTower(x, baseY) {
+  x = Math.round(x);
+  R(x, baseY - 92, 26, 92, P.stone); R(x, baseY - 92, 2, 92, P.stone_light); R(x + 24, baseY - 92, 2, 92, P.shadow);
+  for (let j = 1; j <= 13; j++) R(x - 1 + j, baseY - 92 - j, 28 - 2 * j, 1, j === 13 ? P.metal_light : P.hero_shadow);
+  R(x - 2, baseY - 93, 30, 2, P.stone_light);
+  const cx = x + 13, cy = baseY - 74;
+  disc(cx, cy, 9, P.metal); disc(cx, cy, 8, P.moon);
+  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; dot(cx + Math.round(Math.sin(a) * 6.5), cy - Math.round(Math.cos(a) * 6.5), P.metal); }
+  R(cx, cy - 6, 1, 7, P.bg_dark); R(cx - 1, cy - 4, 1, 5, P.bg_dark); // both hands at 12: frozen midnight
+  R(x + 9, baseY - 50, 8, 12, P.bg_dark); R(x + 9, baseY - 30, 8, 12, P.bg_dark);
+}
+// the bell machine (sleeping / awake)
+function bellMachine(x, baseY, o = {}) {
+  x = Math.round(x);
+  const gA = o.gearA || 0;
+  if (o.awake) glow(x, baseY - 30, 34, P.lantern, 0.3 * o.awake);
+  R(x - 21, baseY - 54, 3, 24, P.metal); R(x + 18, baseY - 54, 3, 24, P.metal);
+  R(x - 23, baseY - 57, 46, 3, P.metal_light); R(x - 23, baseY - 54, 46, 1, P.metal);
+  bell(x, baseY - 53, true, o.sway || 0);
+  R(x - 24, baseY - 32, 48, 32, P.stone);
+  R(x - 26, baseY - 34, 52, 3, P.stone_light);
+  R(x - 24, baseY - 31, 48, 1, P.shadow);
+  gear(x - 14, baseY - 14, 8, 8, gA, o.gearFlash ? P.bottle : P.metal, P.metal_light);
+  gear(x + 15, baseY - 15, 6, 6, -gA * 1.33 + 0.3, o.gearFlash ? P.bottle : P.metal, P.metal_light);
+  // face: eyes
+  if (o.awake) { R(x - 9, baseY - 28, 3, 3, P.lantern); R(x + 6, baseY - 28, 3, 3, P.lantern); }
+  else { R(x - 9, baseY - 27, 4, 1, P.bg_dark); R(x + 5, baseY - 27, 4, 1, P.bg_dark); }
+  // socket
+  R(x - 4, baseY - 22, 8, 12, P.metal_light); R(x - 3, baseY - 21, 6, 10, P.bg_dark);
+  if (o.filled) { glow(x, baseY - 16, 10, P.bottle, 0.5); drawSprite(BOTTLE, x - 2, baseY - 20); }
+  R(x - 24, baseY - 2, 48, 2, P.shadow);
+}
+function drawSprite(g, x, y, s = 1, map = NIXC) {
+  g.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] !== '.') R(x + c * s, y + r * s, s, s, map[row[c]]); });
+}
+function zzz(x, y, lt) {
+  for (let k = 0; k < 2; k++) {
+    const p = ((lt * 0.6 + k * 0.5) % 1);
+    const yy = y - p * 18, xx = x + k * 10 + Math.round(Math.sin(p * 6) * 2);
+    drawText('Z', Math.round(xx), Math.round(yy), 2, p > 0.75 ? P.stone : P.stone_light, P.bg_dark);
+  }
+}
+function dust(x, y, p) {
+  if (p < 0 || p > 1) return;
+  for (let k = 0; k < 6; k++) {
+    const dir = k < 3 ? -1 : 1, sp = 3 + (k % 3) * 4;
+    dot(x + dir * sp * eOut(p), y - 1 - (k % 2) * 2 * (1 - p), P.stone_light);
+  }
+}
+function sparkle(x, y, p, c = P.text) {
+  if (p < 0 || p > 1) return;
+  const r = Math.round(2 + p * 6);
+  R(x - r, y, 2 * r + 1, 1, c); R(x, y - r, 1, 2 * r + 1, c);
+  if (p < 0.5) { dot(x - 1, y - 1, P.lantern); dot(x + 1, y + 1, P.lantern); dot(x + 1, y - 1, P.lantern); dot(x - 1, y + 1, P.lantern); }
+}
+
+// =================================================================
+// SHOT 1  0.0–3.0  The impossible shortcut
+function shot1(lt) {
+  const camX = lt * 8;
+  sky(); stars(camX); moon(252 - camX * 0.2, 38, 13);
+  skyline(camX, 0.3, 150, P.shadow, 3, 24, 62, 26);
+  canal(camX, 168);
+  shake(pulseAmp(lt, 2.0, 0.3, 3));
+  roofBlock(-4, 128, 154); roofBlock(182, 128, 142);
+  const litPost = lt >= 1.25;
+  post(140, 128, 30, litPost);
+  // post shadow bridge across the gap
+  const grow = eOut(seg(lt, 1.3, 1.7)), sd = seg(lt, 2.35, 2.95);
+  if (grow > 0 && sd < 1) shadowRect(143, 122, Math.round(58 * grow), 6, sd, 2);
+
+  let nx, o = {};
+  if (lt < 1.0) { nx = lerp(-10, 112, lt / 1.0); o = { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 }; }
+  else if (lt < 2.0) {
+    nx = 112;
+    o = lt < 1.75 ? { aim: true, tail: Math.floor(lt * 4) % 2 } : { legs: 'tuck', bob: -1 };
+  } else { nx = lerp(194, 300, eIn(seg(lt, 2.15, 3.0))); o = lt < 2.15 ? { legs: 'tuck', bob: -1 } : { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 }; }
+  if (lt >= 1.05 && lt < 1.6) {
+    const [lx, ly] = nixLantern(112, 128, { aim: true });
+    beam(lx, ly, 140, 128 - 33, 4, lt < 1.15 ? 0.5 : 1);
+  }
+  if (lt >= 1.2 && lt < 1.45) glow(140, 95, 18, P.text, 0.6 * (1 - seg(lt, 1.2, 1.45)));
+  if (lt >= 2.0) drawNix(112, 128, { shadow: true, diss: seg(lt, 2.1, 2.7) });
+  drawNix(nx, 128, o);
+  blink(112, 128, win(lt, 2.0, 2.35)); blink(194, 128, win(lt, 2.0, 2.4));
+  unshake();
+  caption('LIGHT MAKES A WAY', lt);
+}
+
+// SHOT 2  3.0–8.0  Midnight delivery
+const LIT_WINDOWS = [4, 7, 11];
+function nearRow(camX, baseY) {
+  const bw = 30, i0 = Math.floor(camX / bw) - 1, i1 = Math.floor((camX + W) / bw) + 1;
+  for (let i = i0; i <= i1; i++) {
+    const x = Math.round(i * bw - camX), h = Math.round(24 + hash(i, 21) * 26), top = baseY - h, w = bw - 2;
+    R(x, top, w, h, P.stone); R(x, top, w, 1, P.stone_light); R(x + w - 2, top, 2, h, P.shadow);
+    const rt = hash(i, 22);
+    if (rt < 0.5) { for (let j = 1; w - 4 * j > 0; j++) R(x + 2 * j, top - j, w - 4 * j, 1, j % 3 ? P.metal : P.metal_light); }
+    else { R(x - 1, top - 2, w + 2, 2, P.metal); R(x + 4, top - 7, 3, 5, P.stone_light); }
+    const rows = Math.floor((h - 10) / 10);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < 2; c++) {
+      const wx = x + 6 + c * 12, wy = top + 6 + r * 10;
+      const lit = LIT_WINDOWS.includes(i) && r === 0 && c === 0;
+      if (lit) { glow(wx + 2, wy + 2, 9, P.lantern, 0.45); R(wx - 1, wy - 1, 6, 7, P.metal); R(wx, wy, 4, 5, P.lantern); R(wx + 2, wy, 1, 5, P.metal); R(wx, wy + 2, 4, 1, P.metal); }
+      else R(wx, wy, 4, 5, P.shadow);
+    }
+  }
+}
+function shot2(lt) {
+  const camX = lt * 48;
+  sky(); stars(camX); moon(64 - camX * 0.06, 32, 15);
+  skyline(camX, 0.22, 128, P.shadow, 5, 24, 58, 22);
+  clockTower(236 - camX * 0.45, 132);
+  nearRow(camX, 150);
+  R(0, 150, W, 8, P.stone); R(0, 150, W, 1, P.stone_light);
+  for (let k = Math.floor(camX / 40); k <= Math.floor((camX + W) / 40) + 1; k++) { const bx = Math.round(k * 40 - camX); R(bx, 146, 3, 4, P.metal); R(bx, 146, 3, 1, P.metal_light); }
+  canal(camX, 158);
+  const mx = 300 - camX;
+  bellMachine(mx, 150, { gearA: 0 });
+  zzz(mx + 14, 86, lt);
+  const nx = 70 + lt * 12;
+  drawNix(nx, 150, { legs: walkLegs(lt), bob: Math.floor(lt * 8) % 2, bottle: true });
+  glow(nx + 3, 141, 9, P.bottle, 0.35);
+  caption('THE TOWN SLEEPS', lt);
+}
+
+// SHOT 3  8.0–13.0  Illuminate
+function shot3(lt) {
+  sky(); stars(lt * 4); moon(262, 36, 12);
+  skyline(lt * 4, 0.3, 140, P.shadow, 9, 20, 54, 24);
+  canal(lt * 6, 168);
+  roofBlock(-4, 112, 124); roofBlock(140, 140, 92); roofBlock(262, 92, 62);
+  const postLit = lt >= 2.55;
+  crate(84, 100, lt >= 0.85 && lt < 2.3);
+  post(214, 140, 24, postLit);
+
+  // crate shadow: appears on crate, slides right and drops onto the lower ledge
+  if (lt >= 0.9) {
+    const p = seg(lt, 1.0, 1.8);
+    let sx, sy;
+    if (p < 0.45) { sx = lerp(84, 122, eIn(p / 0.45)); sy = 100; }
+    else { const q = (p - 0.45) / 0.55; sx = lerp(122, 156, q); sy = lerp(100, 128, eIn(q)); }
+    const appear = seg(lt, 0.9, 1.0);
+    shadowRect(Math.round(sx), Math.round(sy), 12, 12, 1 - appear, 3);
+    dust(162, 140, win(lt, 1.8, 2.15));
+  }
+  // tall shadow ramp from lower ledge to high roof
+  const rp = eOut(seg(lt, 2.7, 3.7));
+  if (rp > 0) {
+    const xa = 222, ya = 140, xb = 266, yb = 92, xe = xa + (xb - xa) * rp;
+    shadowShape((X, Y) => {
+      if (X < xa || X > xe) return false;
+      const top = Math.round(ya - (X - xa) * (ya - yb) / (xb - xa)) - 2;
+      return Y >= top && Y < top + 6 && Y < 140;
+    }, xa - 1, yb - 4, xb + 1, 141, 0, 4);
+  }
+  // notes (ascending sparkles) for each new shadow
+  sparkle(128, 90, win(lt, 1.0, 1.3)); sparkle(136, 80, win(lt, 1.25, 1.55));
+  sparkle(236, 104, win(lt, 2.75, 3.05)); sparkle(246, 92, win(lt, 3.0, 3.3));
+
+  // Nix
+  let nx = 60, ny = 112, o = {};
+  if (lt < 0.6) { nx = lerp(-8, 60, lt / 0.6); o = { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 }; }
+  else if (lt < 3.85) o = (lt >= 0.65 && lt < 1.9) || (lt >= 2.2 && lt < 3.4) ? { aim: true, tail: Math.floor(lt * 4) % 2 } : { tail: Math.floor(lt * 2) % 2, blink: Math.floor(lt * 10) % 17 === 0 };
+  else {
+    const jp = seg(lt, 3.9, 4.35);
+    nx = lerp(60, 90, jp); ny = lerp(112, 100, jp) - Math.sin(jp * Math.PI) * 14;
+    o = jp > 0 && jp < 1 ? { legs: 'tuck' } : { tail: Math.floor(lt * 2) % 2 };
+    if (jp >= 1) o.legs = lt < 4.45 ? 'tuck' : 'stand';
+  }
+  if (lt >= 0.7 && lt < 1.6) { const [lx, ly] = nixLantern(60, 112, { aim: true }); beam(lx, ly, 90, 106, 5, lt < 0.8 ? 0.5 : 1); }
+  if (lt >= 2.25 && lt < 3.2) { const [lx, ly] = nixLantern(60, 112, { aim: true }); beam(lx, ly, 214, 140 - 27, 6, lt < 2.35 ? 0.5 : 1); }
+  drawNix(nx, ny, o);
+  if (lt >= 4.35) dust(90, 100, win(lt, 4.35, 4.7));
+  caption('MAKE YOUR OWN SHORTCUTS', lt);
+}
+
+// SHOT 4  13.0–18.0  Swap
+function bellTower(x, baseY, sway) {
+  R(x, 36, 40, baseY - 36, P.stone); R(x, 36, 2, baseY - 36, P.stone_light); R(x + 38, 36, 2, baseY - 36, P.shadow);
+  for (let j = 1; j <= 18; j++) R(x - 2 + j, 36 - j, 44 - 2 * j, 1, j % 4 ? P.hero_shadow : P.hero_main);
+  R(x + 8, 46, 24, 30, P.bg_dark);
+  for (let j = 0; j < 6; j++) R(x + 8 + j, 46 - Math.round(Math.sqrt(36 - (j - 6) * (j - 6)) * 0) , 1, 1, P.stone);
+  bell(x + 20, 50, true, sway);
+  R(x + 6, 76, 28, 2, P.stone_light);
+  for (let yy = 84; yy < baseY; yy += 8) R(x + 4, yy, 32, 1, P.shadow);
+}
+function gate(x0, x1, topY, bottomY) {
+  R(x0 - 6, topY - 4, x1 - x0 + 12, 4, P.metal); R(x0 - 6, topY - 4, x1 - x0 + 12, 1, P.metal_light);
+  R(x0 - 4, topY, 3, 140 - topY, P.stone_light); R(x1 + 1, topY, 3, 140 - topY, P.stone_light);
+  const top = Math.max(topY, bottomY - 80);
+  for (let xx = x0; xx < x1; xx += 4) {
+    R(xx, top, 2, bottomY - top, P.stone_light); R(xx + 1, top, 1, bottomY - top, P.stone);
+    R(xx, bottomY, 2, 2, P.metal_light);
+  }
+  for (let yy = bottomY - 8; yy > top; yy -= 20) R(x0, yy, x1 - x0, 2, P.stone);
+}
+function shot4(lt) {
+  sky(); stars(0); moon(56, 30, 11);
+  skyline(20, 0.3, 140, P.shadow, 13, 20, 56, 24);
+  const ringT = lt - 4.6;
+  bellTower(262, 140, ringT > 0 ? Math.sin(ringT * 14) * 3 * (1 - ringT * 2.5 > 0 ? 1 - ringT * 2.5 : 0) : 0);
+  shake(pulseAmp(lt, 0.42, 0.25, 3));
+  roofBlock(-4, 140, 328);
+  crate(24, 128, lt < 3.2);
+  const diss = seg(lt, 3.25, 3.95);
+  // crate shadow: at 120 until first swap, then it trades places with Nix (to x 64)
+  shadowRect(lt < 1.0 ? 120 : 64, 128, 12, 12, diss, 6);
+  const bpLit = lt >= 1.85 && lt < 3.3;
+  bellPost(158, 140, 30, bpLit);
+  // bell-post shadow cast through the gate
+  const bg = eOut(seg(lt, 1.95, 2.5));
+  if (bg > 0) {
+    if (lt < 3.0) shadowBellPost(214, 140, 38, 0, bg);
+    else shadowBellPost(126, 140, 38, diss, 1);
+  }
+  const gp = lt < 0.15 ? 0 : lt < 0.42 ? eIn(seg(lt, 0.15, 0.42)) : 1;
+  const bounce = lt >= 0.42 && lt < 0.6 ? Math.round(Math.sin(seg(lt, 0.42, 0.6) * Math.PI) * 5) : 0;
+  gate(168, 184, 60, lerp(72, 140, gp) - bounce);
+
+  // Nix
+  let nx, o;
+  if (lt < 0.35) { nx = lerp(40, 66, lt / 0.35); o = { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 }; }
+  else if (lt < 1.0) { nx = 70; o = lt < 0.6 ? { legs: 'tuck', bob: -1 } : { tail: 1 }; }
+  else if (lt < 3.0) { nx = 126; o = lt >= 1.55 && lt < 2.6 ? { aim: true, tail: Math.floor(lt * 4) % 2 } : { legs: lt > 2.7 ? 'tuck' : 'stand', bob: lt > 2.7 ? -1 : 0 }; }
+  else if (lt < 4.0) { nx = 214; o = { tail: Math.floor(lt * 3) % 2 }; }
+  else { nx = lerp(214, 252, eOut(seg(lt, 4.0, 4.6))); o = lt < 4.6 ? { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 } : { tail: Math.floor(lt * 2) % 2 }; }
+  if (lt >= 1.0) drawNix(70, 140, { shadow: true, diss: Math.max(diss, seg(lt, 1.1, 1.7)) });
+  if (lt >= 1.6 && lt < 2.45) { const [lx, ly] = nixLantern(126, 140, { aim: true }); beam(lx, ly, 162, 112, 5, lt < 1.7 ? 0.5 : 1); }
+  drawNix(nx, 140, o);
+  blink(70, 140, win(lt, 1.0, 1.35)); blink(126, 140, win(lt, 1.0, 1.4));
+  blink(126, 140, win(lt, 3.0, 3.35)); blink(214, 140, win(lt, 3.0, 3.4));
+  unshake();
+  caption('SWAP WITH SHADOWS', lt);
+}
+
+// SHOT 5  18.0–23.0  Wake the machine
+function shot5(lt) {
+  const dawn = seg(lt, 2.9, 4.2);
+  sky(); stars(0, 45, 90);
+  if (dawn > 0) {
+    ditherBand(70, 150, P.accent, (y) => dawn * 0.6 * clamp((y - 70) / 80));
+    ditherBand(110, 150, P.moon, (y) => dawn * 0.35 * clamp((y - 110) / 40));
+  }
+  moon(48, 28, 12);
+  skyline(0, 0.3, 140, P.shadow, 17, 20, 58, 26);
+  const water = lerp(166, 147, eIO(seg(lt, 2.0, 3.6)));
+  canal(lt * 10, Math.round(water));
+  roofBlock(-4, 140, 204);
+  roofBlock(282, 100, 42);
+  // lift on rails
+  R(238, 50, 2, 130, P.stone_light); R(276, 50, 2, 130, P.stone_light); R(236, 48, 44, 3, P.metal);
+  gear(258, 44, 6, 6, lt > 1.5 ? (lt - 1.5) * 3 : 0, P.metal, P.metal_light);
+  const ly = Math.round(lerp(158, 100, eIO(seg(lt, 2.2, 3.6))));
+  R(257, 51, 1, ly - 51, P.metal);
+  R(240, ly, 36, 4, P.metal_light); R(240, ly + 4, 36, 2, P.metal); R(240, ly, 36, 1, P.text);
+
+  const awake = lt >= 1.5;
+  const gA = awake ? eIn(seg(lt, 1.5, 2.3)) * 2 + Math.max(0, lt - 2.3) * 3 : 0;
+  const ringR = (lt - 1.5) * 170;
+  const flash = awake && ringR > 8 && ringR < 40;
+  const sway = lt >= 3.0 ? Math.sin((lt - 3.0) * 12) * 4 * Math.max(0, 1 - (lt - 3.0) / 2) : 0;
+  bellMachine(150, 140, { awake: awake ? clamp((lt - 1.5) * 2) : 0, gearA: gA, filled: lt >= 1.45, gearFlash: flash, sway });
+  if (!awake) zzz(164, 76, lt);
+  // bottle arcs into the socket
+  if (lt >= 0.85 && lt < 1.45) {
+    const p = seg(lt, 0.9, 1.45);
+    const bx = lerp(120, 148, p), by = lerp(124, 120, p) - Math.sin(p * Math.PI) * 14;
+    glow(bx + 2, by + 3, 8, P.bottle, 0.45); drawSprite(BOTTLE, Math.round(bx), Math.round(by));
+  }
+  // mint-and-gold pulse rings
+  if (awake && lt < 3.4) {
+    const cx = 150, cy = 124;
+    for (const [rr, c] of [[ringR, P.bottle], [ringR - 14, P.moon], [ringR - 28, P.bottle]]) {
+      if (rr <= 0) continue;
+      ctx.fillStyle = c;
+      for (let Y = 0; Y < H; Y++) {
+        const dy = Y - cy; if (Math.abs(dy) > rr + 2) continue;
+        for (const side of [-1, 1]) {
+          const dx2 = rr * rr - dy * dy; if (dx2 < 0) continue;
+          const X = Math.round(cx + side * Math.sqrt(dx2));
+          ctx.fillRect(X - 1, Y, 2, 1);
+        }
+      }
+    }
+  }
+  // dawn: three-note release sparkles at 21.0
+  sparkle(150, 82, win(lt, 3.0, 3.35), P.text);
+  sparkle(118, 70, win(lt, 3.17, 3.52), P.bottle);
+  sparkle(184, 66, win(lt, 3.33, 3.68), P.lantern);
+  if (lt >= 3.0 && lt < 3.2) glow(150, 90, 60, P.text, 0.35 * (1 - seg(lt, 3.0, 3.2)));
+  // new route: marching dotted path Nix -> lift -> rooftop
+  if (lt >= 3.6) {
+    const pts = [[120, 124], [200, 124], [244, 92], [300, 88]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 3);
+      for (let k = 0; k < n; k++) if ((k + (FR >> 1)) % 3 === 0) R(lerp(x0, x1, k / n), lerp(y0, y1, k / n), 2, 1, P.lantern);
+    }
+    R(298, 84, 2, 8, P.lantern); R(300, 86, 2, 4, P.lantern); R(302, 87, 1, 2, P.lantern);
+  }
+  // Nix
+  let nx = 112, ny = 140, o;
+  if (lt < 0.8) { nx = lerp(30, 112, lt / 0.8); o = { legs: walkLegs(lt, 10), bob: Math.floor(lt * 8) % 2, bottle: true }; }
+  else if (lt < 1.5) o = { aim: lt < 1.2, bottle: lt < 0.9 };
+  else if (lt >= 3.15 && lt < 3.6) { const jp = seg(lt, 3.15, 3.55); ny = 140 - Math.sin(jp * Math.PI) * 10; o = { legs: jp < 1 ? 'tuck' : 'stand' }; }
+  else o = { tail: Math.floor(lt * 2) % 2 };
+  drawNix(nx, ny, o);
+  caption('DELIVER THE DAWN', lt);
+}
+
+// SHOT 6  23.0–27.0  One route, many shadows (one continuous room, whip pans)
+function roomBG(camX, lt) {
+  R(0, 0, W, H, P.shadow);
+  ctx.fillStyle = P.bg_dark;
+  const cx = Math.round(camX);
+  for (let y = 6, row = 0; y < 150; y += 8, row++) {
+    ctx.fillRect(0, y, W, 1);
+    for (let x = ((((row % 2 ? 8 : 0) - cx) % 16) + 16) % 16 - 16; x < W; x += 16) ctx.fillRect(x, y - 7, 1, 7);
+  }
+  for (const wx of [110, 470, 830]) { // round windows with moonlight
+    const x = Math.round(wx - camX);
+    if (x < -30 || x > W + 30) continue;
+    disc(x, 40, 15, P.stone_light); disc(x, 40, 13, P.sky); disc(x + 4, 36, 5, P.moon);
+    R(x - 13, 40, 27, 1, P.stone_light); R(x, 27, 1, 27, P.stone_light);
+  }
+  for (const [gx, gr, sp] of [[60, 22, 0.6], [300, 28, -0.5], [560, 22, 0.7], [700, 26, -0.4]]) {
+    const x = gx - camX * 0.6; if (x < -40 || x > W + 40) continue;
+    gear(x, 96, gr, Math.round(gr / 2.5), (23 + lt) * sp, P.stone, P.stone_light);
+  }
+}
+function shot6(lt) {
+  const k = Math.min(3, Math.floor(lt)), sub = lt - k;
+  const targets = [0, 210, 420, 620];
+  const camX = k === 0 ? 0 : lerp(targets[k - 1], targets[k], eOut(seg(sub, 0, 0.14)));
+  shake(pulseAmp(sub, 0, 0.12, 2));
+  roomBG(camX, lt);
+  const X = (wx) => Math.round(wx - camX);
+  roofBlock(-4, 150, W + 8);
+
+  // (a) crate shadow catches a falling key  [world 0..300]
+  crate(X(40), 138, true);
+  R(X(140), 120, 40, 4, P.stone_light); R(X(140), 124, 40, 2, P.stone); R(X(146), 126, 3, 24, P.stone); R(X(172), 126, 3, 24, P.stone);
+  shadowRect(X(152), 108, 12, 12, 0, 21);
+  {
+    const kp = seg(lt, 0.05, 0.45);
+    let ky = lerp(-12, 100, eIn(kp));
+    if (lt >= 0.45) ky = 100 - Math.round(Math.sin(seg(lt, 0.45, 0.65) * Math.PI) * 6);
+    const KEY = ['.LL......', 'L..LLLLLL', '.LL...L.L'];
+    drawSprite(KEY, X(149), Math.round(ky), 2, NIXC);
+    if (lt >= 0.45) sparkle(X(158), 104, win(lt, 0.45, 0.8));
+  }
+  // (b) post shadow blocks the laser  [world 200..520]
+  const emX = X(222);
+  R(emX - 4, 122, 8, 10, P.stone_light); R(emX + 3, 125, 3, 4, P.accent);
+  R(X(484), 120, 8, 14, P.stone_light); R(X(484), 124, 2, 6, P.hero_shadow);
+  post(X(300), 150, 26, lt >= 1.05);
+  const shUp = eOut(seg(lt, 1.15, 1.4));
+  const shX = 380;
+  if (shUp > 0) shadowRect(X(shX), Math.round(150 - 58 * shUp), 5, Math.round(58 * shUp), seg(lt, 2.6, 3.2), 22);
+  const beamEnd = shUp > 0.55 ? shX - 1 : 484;
+  const flick = FR % 2;
+  R(emX + 6, 126, X(beamEnd) - emX - 6, 2, flick ? P.hero_main : P.accent);
+  R(emX + 6, 127, X(beamEnd) - emX - 6, 1, P.text);
+  if (beamEnd < 484) for (let s = 0; s < 4; s++) dot(X(beamEnd) - 1 - hash(FR, s) * 4, 124 + hash(FR, s + 9) * 6, s % 2 ? P.lantern : P.text);
+  // (c) swap through the closing door  [world 420..720]
+  R(X(556), 92, 18, 4, P.metal); R(X(556), 96, 3, 54, P.stone_light); R(X(571), 96, 3, 54, P.stone_light);
+  const dB = lerp(96, 150, eIn(seg(lt, 2.15, 2.75)));
+  R(X(559), 96, 12, dB - 96, P.metal); for (let yy = 100; yy < dB - 2; yy += 8) R(X(560), yy, 10, 1, P.metal_light);
+  R(X(559), dB - 2, 12, 2, P.metal_light);
+  if (lt < 2.45) shadowRect(X(612), 138, 12, 12, 0, 23);
+  else shadowRect(X(514), 138, 12, 12, seg(lt, 2.6, 3.0), 23);
+  // (d) the bell  [world 620..940]
+  R(X(740), 70, 60, 4, P.metal); R(X(768), 74, 4, 8, P.metal);
+  const bs = lt >= 3.4 ? Math.sin((lt - 3.4) * 16) * 5 * Math.max(0, 1 - (lt - 3.4) * 1.2) : 0;
+  bell(X(770), 82, true, bs);
+  if (lt >= 3.42) {
+    const rp = seg(lt, 3.42, 4.0);
+    for (const side of [-1, 1]) for (let j = 0; j < 3; j++) {
+      const rr = 18 + j * 6 + rp * 10;
+      if ((j + Math.floor(rp * 6)) % 2) continue;
+      for (let a = -0.6; a <= 0.6; a += 0.12) dot(X(770) + side * Math.cos(a) * rr, 90 + Math.sin(a) * rr, P.lantern);
+    }
+  }
+
+  // Nix across the room
+  if (lt < 1.0) drawNix(X(16), 150, { aim: true, tail: Math.floor(lt * 4) % 2 });
+  if (lt < 0.9) { const [lx, ly] = nixLantern(X(16), 150, { aim: true }); beam(lx, ly, X(46), 144, 4, 1); }
+  if (lt >= 1.0 && lt < 2.0) {
+    drawNix(X(262), 150, { aim: lt < 1.6, tail: Math.floor(lt * 4) % 2 });
+    if (lt < 1.35) { const [lx, ly] = nixLantern(X(262), 150, { aim: true }); beam(lx, ly, X(300), 120, 5, 1); }
+  }
+  if (lt >= 2.0 && lt < 3.0) {
+    if (lt < 2.45) drawNix(lerp(X(470), X(520), seg(lt, 2.0, 2.4)), 150, { legs: runLegs(lt), bob: Math.floor(lt * 10) % 2 });
+    else {
+      drawNix(X(520), 150, { shadow: true, diss: Math.max(seg(lt, 2.6, 3.0), 0) });
+      drawNix(lerp(X(618), X(640), seg(lt, 2.7, 3.0)), 150, { legs: lt > 2.7 ? runLegs(lt) : 'tuck' });
+      blink(X(520), 150, win(lt, 2.45, 2.8)); blink(X(618), 150, win(lt, 2.45, 2.85));
+    }
+  }
+  if (lt >= 3.0) {
+    const dp = seg(lt, 3.05, 3.35);
+    const ny = lt < 3.05 ? -10 : lerp(-10, 150, eIn(dp));
+    const o = dp < 1 ? { legs: 'tuck' } : lt < 3.5 ? { legs: 'tuck', bob: -1 } : { tail: Math.floor(lt * 2) % 2 };
+    drawNix(X(736), ny, o);
+    if (dp >= 1) dust(X(736), 150, win(lt, 3.35, 3.7));
+  }
+  // speed lines during whip pans
+  if (k > 0 && sub < 0.14) for (let s = 0; s < 10; s++) R(hash(k, s) * W, 30 + hash(k, s + 20) * 120, 30 + hash(k, s + 40) * 40, 1, P.stone_light);
+  unshake();
+  caption('THINK IN TWO PLACES', lt);
+}
+
+// SHOT 7  27.0–32.0  Title card
+function shot7(lt) {
+  R(0, 0, W, H, P.bg_dark);
+  ditherBand(80, 158, P.sky, (y) => ((y - 80) / 78) * 0.7);
+  stars(0, 60, 120);
+  moon(268, 34, 20);
+  // giant shadow clock, ticks once at 28.6
+  const ccx = 160, ccy = 72, cr = 62;
+  disc(ccx, ccy, cr + 2, P.stone); disc(ccx, ccy, cr, P.shadow);
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    R(ccx + Math.round(Math.sin(a) * (cr - 5)) - 1, ccy - Math.round(Math.cos(a) * (cr - 5)) - 1, 3, 3, k % 3 ? P.stone : P.stone_light);
+  }
+  const tick = lt < 1.6 ? 0 : lt < 1.7 ? 1.25 : 1;
+  const ma = tick * (Math.PI * 2 / 60);
+  line(ccx, ccy, ccx + Math.sin(ma) * (cr - 10), ccy - Math.cos(ma) * (cr - 10), P.stone, 2);
+  line(ccx, ccy, ccx, ccy - 34, P.stone, 3);
+  disc(ccx, ccy, 3, P.stone_light);
+  // roof and Nix (2x)
+  shake(pulseAmp(lt, 1.6, 0.15, 1));
+  roofBlock(-4, 158, W + 8);
+  const title1 = 'DUSKBOUND', title2 = 'DELIVERY';
+  const n = Math.floor(seg(lt, 0.2, 1.4) * 17 + (lt >= 1.4 ? 1 : 0));
+  const x1 = Math.floor((W - textW(title1, 3)) / 2), x2 = Math.floor((W - textW(title2, 3)) / 2);
+  const y1 = 48, y2 = 76;
+  const o = { aim: true, scale: 2, tail: Math.floor(lt * 2) % 2 };
+  drawNix(36, 158, o);
+  // beam to the letter being drawn
+  if (lt >= 0.15 && lt < 1.7) {
+    const i = Math.min(16, n);
+    const tx = i < 9 ? x1 + i * 18 + 7 : x2 + (i - 9) * 18 + 7, ty = i < 9 ? y1 + 10 : y2 + 10;
+    const [lx, ly] = nixLantern(36, 158, o);
+    beam(lx, ly, tx, ty, 7, lt < 1.4 ? 1 : 1 - seg(lt, 1.4, 1.7));
+  }
+  unshake();
+  // crisp pixel-font title overlay (3x = 21 px tall), revealed letter by letter, then held
+  drawText(title1, x1, y1, 3, P.moon, P.hero_shadow, Math.min(9, n), 2);
+  drawText(title2, x2, y2, 3, P.moon, P.hero_shadow, Math.max(0, n - 9), 2);
+  // glint travelling along the title after reveal
+  if (lt >= 1.8) {
+    const gp = ((lt - 1.8) % 1.6) / 1.6;
+    const gx = Math.round(lerp(x1 - 10, x1 + textW(title1, 3) + 10, gp));
+    sparkle(gx, y1 - 2, gp < 0.9 ? 0.3 : -1, P.text);
+  }
+  R(x2, y2 + 26, textW(title2, 3), 1, P.stone);
+  for (let i = 0; i < 5; i++) if ((i + (FR >> 3)) % 5 === 0) R(x2 + i * 29, y2 + 26, 9, 1, P.lantern);
+}
+
+// SHOT 8  32.0–36.0  Call to action
+const PARCEL = ['MMMAMMMM', 'MmmAmmmM', 'AAAAAAAA', 'MmmAmmmM', 'MmmAmmmM', 'MMMAMMMM'];
+function shot8(lt) {
+  if (lt < 1.4) {
+    R(0, 0, W, H, P.bg_dark);
+    ditherBand(60, 158, P.sky, (y) => ((y - 60) / 98) * 0.75);
+    stars(0, 50, 110); moon(268, 34, 20);
+    roofBlock(-4, 158, W + 8);
+    const o = lt < 0.25 ? { legs: 'tuck', bob: -1, scale: 2 } : { aim: true, scale: 2, tail: 1 };
+    drawNix(160, 158, o);
+  }
+  // sunburst
+  if (lt >= 1.0) {
+    const rb = (lt - 1.0) * 520, rot = lt * 0.35, cx = 160, cy = 90;
+    for (let Y = 0; Y < H; Y++) {
+      let runX = 0, runC = null;
+      for (let X = 0; X <= W; X++) {
+        let c = null;
+        if (X < W) {
+          const dx = X - cx, dy = Y - cy, d = Math.hypot(dx, dy);
+          if (d < rb) {
+            if (d < 14 + Math.sin(lt * 8) * 2) c = P.text;
+            else { const a = Math.atan2(dy, dx) + rot; const wdg = Math.floor(((a / (Math.PI * 2)) * 16 + 32)) % 2; c = wdg ? P.lantern : (d < 70 ? P.moon : P.accent); }
+          }
+        }
+        if (c !== runC) { if (runC) { ctx.fillStyle = runC; ctx.fillRect(runX, Y, X - runX, 1); } runC = c; runX = X; }
+      }
+    }
+  }
+  // parcel flies toward camera
+  if (lt >= 0.25 && lt < 1.05) {
+    const p = seg(lt, 0.25, 1.0), s = Math.max(1, Math.round(1 + 9 * eIn(p)));
+    const px = lerp(170, 160, p), py = lerp(138, 90, eOut(p)) - Math.sin(p * Math.PI) * 30;
+    glow(px, py, 6 * s, P.lantern, 0.5);
+    drawSprite(PARCEL, Math.round(px - 4 * s), Math.round(py - 3 * s), s, NIXC);
+  }
+  // CTA band
+  if (lt >= 1.1) {
+    const s = 'WISHLIST — OUT NEXT MONTH', sc = 2, w = textW(s, sc), x = Math.floor((W - w) / 2), y = 84;
+    const open = eOut(seg(lt, 1.1, 1.2));
+    const bh = Math.round(30 * open);
+    R(0, 91 - bh / 2, W, bh, P.bg_dark);
+    R(0, 91 - bh / 2 - 1, W, 1, P.lantern); R(0, 91 + bh / 2, W, 1, P.lantern);
+    if (open >= 1) {
+      const n = Math.floor((lt - 1.2) / 0.015) + 1;
+      drawText(s, x, y, sc, P.text, P.hero_shadow, n, 1);
+    }
+  }
+  // lantern icon, bottom-right
+  if (lt >= 1.45) {
+    const pop = seg(lt, 1.45, 1.6), s = pop < 1 ? 4 : 3;
+    R(286, 136, 30, 40, P.bg_dark); R(286, 136, 30, 1, P.lantern);
+    glow(301, 158, 12, P.lantern, 0.5);
+    drawSprite(LANT, 301 - Math.round(1.5 * s), 152 - 2 * s, s, NIXC);
+    R(301 - 1, 152 - 2 * s - 3, 2, 3, P.metal);
+  }
+  // final noise sparkle
+  if (lt >= 3.55) {
+    const p = seg(lt, 3.55, 4.0);
+    for (let s = 0; s < 40; s++) {
+      if (hash(s, 70) > p * 1.4) continue;
+      const sx = Math.round(hash(s, 71) * W), sy = Math.round(hash(s, 72) * H);
+      if (sy > 72 && sy < 110) continue;
+      sparkle(sx, sy, ((p * 3 + hash(s, 73)) % 1), s % 3 ? P.text : P.bottle);
+    }
+  }
+}
+
+// ---------- dispatcher ----------
+const SHOTS = [[0, 3, shot1], [3, 8, shot2], [8, 13, shot3], [13, 18, shot4], [18, 23, shot5], [23, 27, shot6], [27, 32, shot7], [32, 36, shot8]];
+window.drawFrame = function (t) {
+  t = clamp(t, 0, DUR - 1 / FPS);
+  FR = Math.round(t * FPS);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  R(0, 0, W, H, P.bg_dark);
+  let shot = SHOTS[SHOTS.length - 1];
+  for (const s of SHOTS) if (FR >= Math.round(s[0] * FPS) && FR < Math.round(s[1] * FPS)) { shot = s; break; }
+  shot[2](FR / FPS - shot[0]);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+};
+
+// ---------- real-time playback (not in render mode) ----------
+if (!/[?&]render=1/.test(location.search)) {
+  let start = performance.now(), audio = null;
+  const btn = document.getElementById('play');
+  try {
+    const a = new Audio('../audio/theme.wav');
+    a.preload = 'auto';
+    a.addEventListener('canplaythrough', () => { btn.hidden = false; }, { once: true });
+    a.addEventListener('error', () => btn.remove());
+    a.addEventListener('ended', () => { start = performance.now(); });
+    btn.addEventListener('click', () => {
+      a.currentTime = 0; a.play(); audio = a; start = performance.now();
+      btn.textContent = '↻ RESTART WITH MUSIC';
+    });
+  } catch (e) { btn.remove(); }
+  const loop = (now) => {
+    const t = audio && !audio.paused && !audio.ended ? audio.currentTime : ((now - start) / 1000) % DUR;
+    window.drawFrame(Math.min(t, DUR - 1 / FPS));
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

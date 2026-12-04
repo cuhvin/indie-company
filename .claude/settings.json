@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bash scripts/dispatch.sh:*)",
+      "Bash(bash scripts/notify.sh:*)",
+      "Bash(bash scripts/status.sh:*)",
+      "Bash(bash scripts/contact-sheet.sh:*)",
+      "Bash(node scripts/render-trailer.mjs:*)",
+      "Bash(herdr agent list:*)",
+      "Bash(herdr agent get:*)",
+      "Bash(herdr agent read:*)",
+      "Bash(ffprobe:*)",
+      "Bash(ffmpeg:*)",
+      "Bash(python3:*)"
+    ]
+  }
+}

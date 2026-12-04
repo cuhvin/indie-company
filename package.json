@@ -1,0 +1,13 @@
+{
+  "name": "indie-company",
+  "private": true,
+  "type": "module",
+  "description": "Pixel Forge Studio: a one-person AI game studio run with Herdr (Claude Code + Codex)",
+  "scripts": {
+    "render": "node scripts/render-trailer.mjs",
+    "status": "bash scripts/status.sh"
+  },
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

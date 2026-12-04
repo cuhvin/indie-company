@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidebell Launch Trailer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e1a; }
+  body { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+         font: 12px/1.4 monospace; color: #a6e0e0; }
+  canvas { width: min(100vw, 177.78vh); image-rendering: pixelated; image-rendering: crisp-edges; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="180"></canvas>
+<div id="hint">click to play with music</div>
+<script>
+'use strict';
+// ---------------------------------------------------------------------------
+// TIDEBELL — launch trailer. 320x180, 16-colour indexed framebuffer, 42 s @ 30 fps.
+// drawFrame(t) is pure: everything is a function of t (no Math.random, no state).
+// ---------------------------------------------------------------------------
+const W = 320, H = 180, FPS = 30, DUR = 42;
+window.TRAILER = { fps: FPS, duration: DUR };
+
+// "Saltmarrow Dusk" palette — exactly 16 colours.
+const PAL = [
+  [11, 14, 26],   // 0 ink
+  [27, 35, 64],   // 1 navy
+  [43, 63, 107],  // 2 deep sea
+  [63, 111, 154], // 3 sea
+  [95, 168, 196], // 4 shallows
+  [166, 224, 224],// 5 foam
+  [244, 241, 222],// 6 cream
+  [242, 193, 78], // 7 bell gold
+  [217, 130, 43], // 8 orange
+  [156, 61, 46],  // 9 rust
+  [74, 42, 42],   // 10 dark wood
+  [122, 90, 69],  // 11 wood
+  [90, 122, 58],  // 12 kelp
+  [155, 191, 90], // 13 moss
+  [107, 91, 138], // 14 dusk stone
+  [201, 139, 185] // 15 dusk pink
+];
+
+const cv = document.getElementById('screen');
+const ctx = cv.getContext('2d');
+const img = ctx.createImageData(W, H);
+const buf = new Uint8Array(W * H);
+const solid = new Uint8Array(W * H);
+
+// ---------- maths ----------
+const cl = (x, a, b) => x < a ? a : x > b ? b : x;
+const seg = (t, a, b) => cl((t - a) / (b - a), 0, 1);
+const ease = x => { x = cl(x, 0, 1); return x * x * (3 - 2 * x); };
+const lerp = (a, b, k) => a + (b - a) * k;
+function rnd(n) {
+  let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const bay = (x, y) => B4[(y & 3) * 4 + (x & 3)];
+
+// ---------- primitives (all write palette indices) ----------
+let CX0 = 0, CY0 = 0, CX1 = W, CY1 = H;
+function clip(x0, y0, x1, y1) { CX0 = Math.max(0, x0); CY0 = Math.max(0, y0); CX1 = Math.min(W, x1); CY1 = Math.min(H, y1); }
+function unclip() { CX0 = 0; CY0 = 0; CX1 = W; CY1 = H; }
+function px(x, y, c) {
+  x = Math.floor(x); y = Math.floor(y);
+  if (x >= CX0 && x < CX1 && y >= CY0 && y < CY1) buf[y * W + x] = c;
+}
+function rect(x, y, w, h, c, s) {
+  const x0 = Math.max(CX0, Math.floor(x)), y0 = Math.max(CY0, Math.floor(y));
+  const x1 = Math.min(CX1, Math.floor(x + w)), y1 = Math.min(CY1, Math.floor(y + h));
+  for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { buf[j * W + i] = c; if (s) solid[j * W + i] = 1; }
+}
+function circ(cx, cy, r, c) {
+  for (let j = Math.floor(cy - r); j <= cy + r; j++)
+    for (let i = Math.floor(cx - r); i <= cx + r; i++) {
+      const dx = i + 0.5 - cx, dy = j + 0.5 - cy;
+      if (dx * dx + dy * dy <= r * r) px(i, j, c);
+    }
+}
+function ring(cx, cy, r, c, dash) {
+  const n = Math.max(12, Math.ceil(r * 7));
+  for (let k = 0; k < n; k++) {
+    if (dash && Math.floor(k * dash / n) % 2) continue;
+    const a = k / n * Math.PI * 2;
+    px(cx + Math.cos(a) * r, cy + Math.sin(a) * r, c);
+  }
+}
+function line(x0, y0, x1, y1, c) {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+  for (let k = 0; k <= n; k++) px(Math.round(lerp(x0, x1, k / n)), Math.round(lerp(y0, y1, k / n)), c);
+}
+function roof(cx, apex, base, halfw, c) { // filled triangle
+  const h = base - apex;
+  for (let y = apex; y < base; y++) {
+    const w = Math.round((y - apex + 1) / h * halfw);
+    rect(cx - w, y, w * 2 + 1, 1, c);
+  }
+}
+// vertical dithered gradient through a list of palette colours
+function grad(y0, y1, cols, x0 = 0, x1 = W) {
+  const n = cols.length - 1;
+  for (let y = Math.max(CY0, y0 | 0); y < Math.min(CY1, y1); y++) {
+    const f = (y - y0) / (y1 - y0) * n;
+    const i = Math.min(n - 1, Math.floor(f));
+    const lv = (f - i) * 16;
+    for (let x = Math.max(CX0, x0); x < Math.min(CX1, x1); x++)
+      buf[y * W + x] = bay(x, y) < lv ? cols[i + 1] : cols[i];
+  }
+}
+// ordered-dither dissolve of the whole frame to a colour (a: 0..1)
+function fade(a, c = 0) {
+  if (a <= 0) return;
+  const lv = a * 16;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (bay(x, y) < lv) buf[y * W + x] = c;
+}
+function remap(map, test) {
+  for (let i = 0; i < W * H; i++) if (!test || test(i % W, (i / W) | 0)) buf[i] = map[buf[i]];
+}
+
+// ---------- 5x5 pixel font ----------
+const G = s => s.split('|');
+const FONT = {
+  'A': G('.###.|#...#|#####|#...#|#...#'), 'B': G('####.|#...#|####.|#...#|####.'),
+  'C': G('.####|#....|#....|#....|.####'), 'D': G('####.|#...#|#...#|#...#|####.'),
+  'E': G('#####|#....|####.|#....|#####'), 'F': G('#####|#....|####.|#....|#....'),
+  'G': G('.####|#....|#..##|#...#|.###.'), 'H': G('#...#|#...#|#####|#...#|#...#'),
+  'I': G('#####|..#..|..#..|..#..|#####'), 'J': G('..###|...#.|...#.|#..#.|.##..'),
+  'K': G('#...#|#..#.|###..|#..#.|#...#'), 'L': G('#....|#....|#....|#....|#####'),
+  'M': G('#...#|##.##|#.#.#|#...#|#...#'), 'N': G('#...#|##..#|#.#.#|#..##|#...#'),
+  'O': G('.###.|#...#|#...#|#...#|.###.'), 'P': G('####.|#...#|####.|#....|#....'),
+  'Q': G('.###.|#...#|#.#.#|#..#.|.##.#'), 'R': G('####.|#...#|####.|#..#.|#...#'),
+  'S': G('.####|#....|.###.|....#|####.'), 'T': G('#####|..#..|..#..|..#..|..#..'),
+  'U': G('#...#|#...#|#...#|#...#|.###.'), 'V': G('#...#|#...#|#...#|.#.#.|..#..'),
+  'W': G('#...#|#...#|#.#.#|##.##|#...#'), 'X': G('#...#|.#.#.|..#..|.#.#.|#...#'),
+  'Y': G('#...#|.#.#.|..#..|..#..|..#..'), 'Z': G('#####|...#.|..#..|.#...|#####'),
+  '0': G('.###.|#..##|#.#.#|##..#|.###.'), '1': G('.##..|..#..|..#..|..#..|.###.'),
+  '2': G('####.|....#|.###.|#....|#####'), '3': G('####.|....#|.###.|....#|####.'),
+  '4': G('#...#|#...#|#####|....#|....#'), '5': G('#####|#....|####.|....#|####.'),
+  '6': G('.###.|#....|####.|#...#|.###.'), '7': G('#####|....#|...#.|..#..|..#..'),
+  '8': G('.###.|#...#|.###.|#...#|.###.'), '9': G('.###.|#...#|.####|....#|.###.'),
+  '.': G('.....|.....|.....|.....|..#..'), ',': G('.....|.....|.....|..#..|.#...'),
+  '!': G('..#..|..#..|..#..|.....|..#..'), "'": G('..#..|..#..|.....|.....|.....'),
+  '-': G('.....|.....|.###.|.....|.....'), '+': G('.....|..#..|.###.|..#..|.....'),
+  '*': G('.....|.....|..#..|.....|.....'), '/': G('....#|...#.|..#..|.#...|#....'),
+  ':': G('.....|..#..|.....|..#..|.....'), ' ': G('.....|.....|.....|.....|.....'),
+};
+const tw = (s, sc = 1) => s.length * 6 * sc - sc;
+function text(s, x, y, c, sc = 1, colFn) {
+  x = Math.round(x); y = Math.round(y);
+  for (let i = 0; i < s.length; i++) {
+    const g = FONT[s[i]] || FONT[' '];
+    for (let r = 0; r < 5; r++) for (let q = 0; q < 5; q++)
+      if (g[r][q] === '#') rect(x + i * 6 * sc + q * sc, y + r * sc, sc, sc, colFn ? colFn(r) : c);
+  }
+}
+function textSh(s, x, y, c, sc = 1, colFn) { text(s, x + 1, y + 1, 0, sc); text(s, x, y, c, sc, colFn); }
+function textOut(s, x, y, c, sc = 1, colFn, oc = 0) {
+  for (const [dx, dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]) text(s, x + dx, y + dy, oc, sc);
+  text(s, x, y, c, sc, colFn);
+}
+// typewriter caption, centred on the full string so it doesn't drift
+function typeC(s, y, c, t0, t, cps = 22, sc = 1, out) {
+  const n = Math.floor((t - t0) * cps);
+  if (n <= 0) return;
+  const x = Math.round(160 - tw(s, sc) / 2);
+  (out ? textOut : textSh)(s.slice(0, n), x, y, c, sc);
+}
+// tutorial-card caption
+function card(s, y, t0, t, sc = 2) {
+  if (t < t0) return;
+  const k = ease(seg(t, t0, t0 + 0.25));
+  const w = tw(s, sc), x = Math.round(160 - w / 2);
+  const bw = Math.round((w + 12) * k);
+  rect(160 - bw / 2, y - 4, bw, 5 * sc + 8, 0);
+  rect(160 - bw / 2, y + 5 * sc + 3, bw, 1, 7);
+  if (k >= 1) text(s, x, y, 6, sc, r => r < 2 ? 6 : 5);
+}
+
+// ---------- sprites ----------
+function spr(rows, x, y, map, flip) {
+  const w = rows[0].length;
+  for (let r = 0; r < rows.length; r++) for (let q = 0; q < w; q++) {
+    const ch = rows[r][q];
+    if (ch === '.') continue;
+    px(flip ? x + w - 1 - q : x + q, y + r, map[ch]);
+  }
+}
+const WREN_TOP = ['..kkkk..', '.kyyyyk.', 'kyyyyyyk', 'kyywwkwk', 'kyywwwwk', '.kkyyyk.', '.kyyoyyk', '.kyyoyyk'];
+const WREN_LEGS = {
+  stand: ['..kbkbk.', '..kk.kk.'],
+  walkA: ['.kbk.kbk', '.kk...kk'],
+  walkB: ['...kbk..', '...kkk..'],
+  jump:  ['.kbk.kbk', '........'],
+};
+const WMAP = { k: 0, y: 7, o: 8, w: 6, b: 10, g: 7 };
+// x = centre, fy = feet y. pose: stand|walk|jump|ring
+function wren(x, fy, t, pose, flip) {
+  let legs = WREN_LEGS.stand;
+  if (pose === 'walk') legs = Math.floor(t * 10) % 2 ? WREN_LEGS.walkA : WREN_LEGS.walkB;
+  if (pose === 'jump') legs = WREN_LEGS.jump;
+  const rows = WREN_TOP.concat(legs);
+  const bob = pose === 'stand' && Math.floor(t * 2) % 2 ? 1 : 0;
+  const left = Math.round(x - 4), top = Math.round(fy - 10);
+  spr(rows.slice(0, 8), left, top + bob, WMAP, flip);
+  spr(legs, left, top + 8, WMAP, flip);
+  if (pose === 'ring') { // handbell raised overhead
+    const hx = flip ? left - 1 : left + 7;
+    const sw = Math.floor(t * 12) % 2;
+    rect(hx + 1, top - 1, 1, 3, 10);
+    spr(['.g.', 'ggg', 'ggg'], hx + sw - 0, top - 5, WMAP);
+  }
+}
+// bell: rotated, pixel-sampled shape. pivot at (cx,cy), angle in radians, scale s
+function bellHW(ly) { return ly < 5 ? 3 + ly * 0.9 : 7.5 + Math.pow((ly - 5) / 21, 2) * 7; }
+function bell(cx, cy, ang, s = 1) {
+  const R = Math.ceil(32 * s + 3), ca = Math.cos(ang), sa = Math.sin(ang);
+  for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+    const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+    const lx = (dx * ca + dy * sa) / s, ly = (-dx * sa + dy * ca) / s;
+    const o = 1 / s;
+    // crown loop
+    if (ly >= -4 && ly < 0.5 && Math.abs(lx) < 2.2) { px(x, y, Math.abs(lx) < 1 && ly > -3 ? 0 : 10); continue; }
+    // clapper
+    if ((lx * lx + (ly - 27.5) * (ly - 27.5)) < 5.5) { px(x, y, 10); continue; }
+    if (ly < -o || ly > 26 + o) continue;
+    const hw = bellHW(cl(ly, 0, 26)) + (ly > 23 ? 1.5 : 0);
+    if (Math.abs(lx) > hw + o) continue;
+    if (ly < 0 || ly > 26 || Math.abs(lx) > hw) { px(x, y, 0); continue; }
+    let c = 7;
+    if (ly > 23 || (ly > 18.5 && ly < 20)) c = 8;
+    else if (lx > hw - 3.2) c = 8;
+    else if (lx < -hw + 3 && lx > -hw + 1.2 && ly > 3) c = 6;
+    if (ly > 24.6) c = 9;
+    px(x, y, c);
+  }
+}
+function waves(cx, cy, dt, speed = 110, max = 2.2) {
+  if (dt < 0 || dt > max) return;
+  for (let k = 0; k < 3; k++) {
+    const r = (dt - k * 0.1) * speed;
+    if (r > 2) ring(cx, cy, r, k === 1 ? 7 : 5, 28);
+  }
+}
+const TINY_BELL = ['..k..', '.ggg.', '.ggg.', 'ggggg', '..o..'];
+function crate(x, y) {
+  rect(x, y, 16, 14, 0);
+  rect(x + 1, y + 1, 14, 12, 11);
+  rect(x + 1, y + 5, 14, 1, 10); rect(x + 1, y + 9, 14, 1, 10);
+  line(x + 2, y + 12, x + 13, y + 2, 10);
+  rect(x + 1, y + 1, 14, 1, 7);
+}
+function crab(x, y, t, i) {
+  const f = Math.floor(t * 8 + i) % 2;
+  spr(f ? ['k.....k', '9k...k9', '.99999.', '9969699', '.9.9.9.'] : ['k.....k', '.9...9.', '9999999', '.96969.', '9.9.9.9'],
+      Math.round(x - 3), Math.round(y - 5), { k: 0, '9': 9, '6': 6 });
+}
+// stone tiles (marked solid so water doesn't tint them)
+function tiles(x, y, w, h) {
+  rect(x, y, w, h, 14, true);
+  for (let j = y; j < y + h; j += 6) {
+    rect(x, j, w, 1, 1, true);
+    const off = ((j - y) / 6) % 2 ? 4 : 0;
+    for (let i = x + off; i < x + w; i += 9) rect(i, j, 1, 6, 1, true);
+  }
+  rect(x, y, w, 2, 13, true);
+  for (let i = x; i < x + w; i++) if (rnd(i * 7 + y) < 0.35) rect(i, y + 2, 1, 1 + Math.floor(rnd(i) * 3), 12, true);
+  rect(x, y + h - 1, w, 1, 0, true);
+}
+
+// ---------- water ----------
+const UW = [1, 1, 2, 3, 4, 4, 5, 4, 3, 2, 1, 2, 3, 4, 2, 3];
+function surf(x, level, t) { return Math.round(level + Math.sin(x * 0.08 + t * 2.5) * 1.2 + Math.sin(x * 0.21 - t * 1.7) * 0.8); }
+function water(level, t) {
+  for (let x = 0; x < W; x++) {
+    const s = surf(x, level, t);
+    for (let y = Math.max(0, s); y < H; y++) {
+      const i = y * W + x;
+      if (solid[i]) continue;
+      buf[i] = UW[buf[i]];
+      if (y === s) buf[i] = 5;
+      else if (y === s + 1 && Math.sin(x * 0.3 + t * 4) > 0.2) buf[i] = 6;
+      else if (y > s + 3 && rnd(x * 977 + y * 131 + Math.floor(t * 6)) < 0.004) buf[i] = 5;
+    }
+  }
+}
+function stars(t, ymax, n = 60) {
+  for (let k = 0; k < n; k++) {
+    const x = Math.floor(rnd(k) * W), y = Math.floor(rnd(k + 999) * ymax);
+    if (buf[y * W + x] > 1) continue;
+    const tw2 = rnd(k * 31 + Math.floor(t * 3));
+    if (tw2 < 0.15) continue;
+    px(x, y, tw2 > 0.85 ? 7 : 6);
+  }
+}
+function hud(lvl, bells) {
+  rect(4, 166, 60, 10, 0);
+  text('TIDE', 7, 168, 5);
+  for (let i = 0; i < 5; i++) rect(33 + i * 6, 168, 5, 5, i < lvl ? 4 : 2);
+  rect(256, 166, 60, 10, 0);
+  for (let i = 0; i < 3; i++) spr(TINY_BELL, 260 + i * 8, 168, { k: 10, g: i < bells ? 7 : 2, o: i < bells ? 8 : 1 });
+  text('X' + bells, 288 + 3, 168, 6);
+}
+const tideLvl = lv => cl(Math.round((176 - lv) / 15), 0, 5);
+
+// ---------------------------------------------------------------------------
+// SCENES
+// ---------------------------------------------------------------------------
+const BELL_HITS = [0.5, 12, 14, 19, 24.5, 25, 34, 36, 38]; // shared with make_music.py
+
+// 0–4 s : studio ident
+function sIdent(t) {
+  const sw = 0.25 * Math.exp(-Math.max(0, t - 0.5) * 1.2) * Math.sin(Math.max(0, t - 0.5) * 7);
+  waves(160, 58, t - 0.5, 45, 1.6);
+  bell(160, 42, sw, 0.8);
+  text('QUIET HARBOR GAMES', 160 - tw('QUIET HARBOR GAMES') / 2, 92, 6);
+  rect(160 - 26, 101, 52, 1, 8);
+  if (t > 1.7) text('PRESENTS', 160 - tw('PRESENTS') / 2, 108, 14);
+  fade(1 - seg(t, 0.1, 0.9));
+  fade(seg(t, 3.3, 4));
+}
+
+// 4–11 s : the drowned town at dusk
+function sSea(t) {
+  const u = t - 4, cam = u * 5, HZ = 112;
+  grad(0, HZ, [0, 1, 14, 15, 8]);
+  stars(t, 60);
+  const my = 48 - u * 2.5;
+  circ(250, my, 11, 6); circ(246, my - 3, 2.2, 5); circ(254, my + 4, 3, 5); circ(251, my - 6, 1.2, 5);
+  // far skyline (half-sunk)
+  for (let i = 0; i < 16; i++) {
+    const wx = i * 30 + rnd(i) * 10 - cam * 0.5, w = 14 + Math.floor(rnd(i + 50) * 14), h = 6 + Math.floor(rnd(i + 80) * 14);
+    rect(wx, HZ - h, w, h, 1);
+    if (rnd(i + 3) > 0.4) roof(wx + w / 2, HZ - h - 6, HZ - h, w / 2, 1);
+    for (let k = 0; k < 3; k++) if (rnd(i * 13 + k) > 0.5 && rnd(i * 7 + k + Math.floor(t * 2)) > 0.15)
+      px(wx + 2 + Math.floor(rnd(i * 5 + k) * (w - 4)), HZ - h + 2 + Math.floor(rnd(i * 9 + k) * (h - 3)), 7);
+  }
+  // the bell tower
+  const tx = Math.round(200 - cam * 0.8);
+  rect(tx - 8, 44, 16, HZ - 44, 1);
+  roof(tx, 24, 44, 10, 1);
+  rect(tx - 5, 50, 10, 12, 0);
+  bell(tx, 51, Math.sin(t * 1.5) * 0.08, 0.3);
+  // sea
+  grad(HZ, H, [3, 2, 1, 1]);
+  for (let y = HZ + 1; y < H; y += 2) for (let k = 0; k < 4; k++) {
+    const x = Math.floor(rnd(y * 31 + k) * W + Math.sin(t * 0.8 + y) * 6 - cam * 0.3 * (y - HZ) / 30);
+    const len = 3 + Math.floor(rnd(y + k * 7) * 8);
+    rect(((x % W) + W) % W, y, len, 1, y < 135 ? 15 : 3);
+  }
+  for (let y = HZ + 1; y < H; y += 2) { // moon road
+    const w = 3 + (y - HZ) * 0.18, o = Math.sin(y * 0.7 + t * 4) * 2;
+    if (rnd(y * 3 + Math.floor(t * 6) * 7) > 0.25) rect(Math.round(250 + o - w / 2), y, Math.round(w), 1, rnd(y) > 0.5 ? 6 : 5);
+  }
+  rect(0, HZ, W, 1, 15);
+  // foreground drowned rooftops
+  for (let i = 0; i < 4; i++) {
+    const cx = Math.round(30 + i * 110 - cam * 1.4), base = 156 + (i % 2) * 6;
+    roof(cx, base - 18 + (i % 2) * 4, base, 16, 0);
+    rect(cx - 2, base - 26 + (i % 2) * 4, 3, 8, 0);
+    for (let x = cx - 18; x < cx + 18; x++) px(x, base + Math.round(Math.sin(x * 0.4 + t * 3)), 5);
+  }
+  typeC('SALTMARROW SANK A HUNDRED YEARS AGO.', 166, 6, 5.0, t);
+  fade(1 - seg(u, 0, 0.6));
+  fade(seg(u, 6.4, 7));
+}
+
+// 11–17 s : the bell rings, the sea drains away
+const HOUSES = [[0, 44, 110], [46, 36, 120], [86, 28, 130], [208, 32, 124], [242, 40, 112], [284, 36, 102]];
+function sTower(t) {
+  const u = t - 11;
+  grad(0, H, [1, 14, 15, 8]);
+  stars(t, 40, 30);
+  rect(0, 140, W, 40, 1);
+  for (const [x, w, top] of HOUSES) {
+    rect(x, top, w, 168 - top, 14);
+    rect(x + w - 3, top, 3, 168 - top, 1);
+    roof(x + w / 2, top - 14, top, w / 2 + 2, 9);
+    roof(x + w / 2, top - 14, top - 9, 5, 10);
+    for (let fy = top + 6; fy < 160; fy += 18) for (let wx = x + 5; wx < x + w - 9; wx += 13) {
+      rect(wx - 1, fy - 1, 8, 10, 11); rect(wx, fy, 6, 8, 0); rect(wx, fy + 4, 6, 1, 11);
+    }
+    for (let k = 0; k < w; k += 5) { // kelp hanging from the eaves
+      const len = 3 + Math.floor(rnd(x + k) * 9);
+      for (let j = 0; j < len; j++) px(x + k + Math.round(Math.sin(j * 0.6 + t) * 0.6), top + j, j % 3 ? 12 : 13);
+    }
+  }
+  rect(0, 168, W, 12, 11);
+  for (let x = 0; x < W; x += 7) rect(x, 168 + (x % 2) * 4, 1, 4, 10);
+  rect(0, 168, W, 1, 10);
+  // tower
+  rect(120, 36, 80, 144, 14);
+  for (let j = 36; j < H; j += 7) { rect(120, j, 80, 1, 1); for (let i = 120 + ((j / 7) % 2) * 5; i < 200; i += 10) rect(i, j, 1, 7, 1); }
+  rect(196, 36, 4, 144, 1);
+  roof(160, 6, 36, 46, 9);
+  roof(160, 6, 26, 14, 10);
+  rect(128, 54, 64, 50, 0);
+  circ(160, 60, 32, 14); rect(128, 60, 64, 44, 0); // arch hint
+  rect(128, 54, 64, 3, 10);
+  rect(124, 104, 72, 4, 1);
+  let ang = 0;
+  for (const rt of [12, 14]) if (t > rt) { const d = t - rt; ang += 0.55 * Math.exp(-d * 1.3) * Math.sin(d * 7); }
+  bell(166, 60, ang, 1);
+  let hop = 0;
+  for (const rt of [12, 14]) if (t > rt - 0.2 && t < rt + 0.15) hop = Math.round(Math.sin(seg(t, rt - 0.2, rt + 0.15) * Math.PI) * 5);
+  line(140, 57, 140 + (hop ? 4 : 3), 95 - hop, 11); // bell rope
+  wren(139, 104 - hop, t, hop ? 'jump' : 'stand', false);
+  for (const rt of [12, 14]) waves(166, 80, t - rt);
+  const lv = lerp(lerp(112, 138, ease(seg(t, 12.2, 13.4))), 192, ease(seg(t, 14.2, 15.8)));
+  water(lv, t);
+  typeC('BUT THE OLD BELL STILL REMEMBERS.', 170, 6, 11.5, t);
+  fade(1 - seg(u, 0, 0.4));
+  fade(seg(u, 5.5, 6));
+}
+
+function gameBg(t) {
+  grad(0, H, [1, 14, 15, 15]);
+  for (let i = 0; i < 12; i++) {
+    const x = i * 30 + Math.floor(rnd(i + 5) * 10) - 10, w = 16 + Math.floor(rnd(i) * 14), top = 60 + Math.floor(rnd(i + 9) * 40);
+    rect(x, top, w, H - top, 14);
+    roof(x + w / 2, top - 8, top, w / 2, 14);
+    for (let k = 0; k < 4; k++) if (rnd(i * 4 + k) > 0.5) rect(x + 3 + (k % 2) * 7, top + 6 + (k >> 1) * 10, 3, 4, 1);
+  }
+}
+
+// 17–24 s : gameplay — ring to raise the tide
+function sRaise(t) {
+  const u = t - 17;
+  gameBg(t);
+  tiles(0, 156, 100, 24);
+  tiles(100, 172, 70, 8);
+  tiles(170, 100, 150, 80);
+  const lv = 160 - 48 * ease(seg(u, 2.2, 3.8));
+  const bob = Math.round(Math.sin(t * 3));
+  const ctop = Math.round(lv - 10 + bob);
+  crate(110, ctop);
+  // echo bell pickup
+  if (u < 5.5) {
+    const by = 80 + Math.round(Math.sin(t * 3) * 2);
+    for (let k = 0; k < 4; k++) { const a = t * 3 + k * 1.57; px(262 + Math.cos(a) * 9, by + 6 + Math.sin(a) * 9, k % 2 ? 6 : 7); }
+    bell(262, by, Math.sin(t * 4) * 0.25, 0.4);
+  } else {
+    const d = u - 5.5;
+    for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; px(262 + Math.cos(a) * d * 50, 86 + Math.sin(a) * d * 50, k % 2 ? 6 : 7); }
+    if (d < 1.4) textOut('+1 ECHO BELL', 262 - tw('+1 ECHO BELL') / 2, 70 - d * 12, 7);
+  }
+  // Wren
+  let x, fy, pose = 'stand', flip = false;
+  if (u < 1.4) { x = lerp(20, 96, u / 1.4); fy = 156; pose = 'walk'; }
+  else if (u < 1.9) { const k = seg(u, 1.4, 1.9); x = lerp(96, 118, k); fy = lerp(156, ctop, k) - Math.sin(k * Math.PI) * 18; pose = 'jump'; }
+  else if (u < 4.0) { x = 118; fy = ctop; pose = u > 2.0 && u < 2.7 ? 'ring' : 'stand'; }
+  else if (u < 4.5) { const k = seg(u, 4.0, 4.5); x = lerp(118, 190, k); fy = lerp(ctop, 100, k) - Math.sin(k * Math.PI) * 16; pose = 'jump'; }
+  else if (u < 5.5) { x = lerp(190, 258, seg(u, 4.5, 5.5)); fy = 100; pose = 'walk'; }
+  else { x = 258; fy = 100; pose = u > 5.6 && u < 6.4 ? 'ring' : 'stand'; }
+  wren(x, fy, t, pose, flip);
+  if (u > 2.0) waves(122, ctop - 14, u - 2.0, 80, 1.2);
+  water(lv, t);
+  hud(tideLvl(lv), u > 5.5 ? 2 : 1);
+  card('RING TO RAISE THE TIDE', 12, 17.3, t);
+  fade(1 - seg(u, 0, 0.3));
+  fade(seg(u, 6.7, 7));
+}
+
+// 24–28 s : gameplay — ring twice to drain
+function sDrain(t) {
+  const u = t - 24;
+  gameBg(t);
+  // sunken chapel facade
+  rect(200, 96, 100, 64, 14);
+  roof(250, 74, 96, 54, 9);
+  rect(236, 120, 28, 40, 0); circ(250, 121, 14, 0);
+  rect(214, 108, 10, 14, 1); rect(276, 108, 10, 14, 1);
+  // chest
+  rect(244, 150, 14, 10, 0); rect(245, 151, 12, 8, 11); rect(245, 154, 12, 1, 7); rect(250, 153, 2, 3, 7);
+  tiles(0, 88, 56, 92);
+  tiles(56, 160, 264, 20);
+  const lv = lerp(92, 192, ease(seg(u, 1.2, 2.6)));
+  // kelp
+  for (let k = 0; k < 9; k++) {
+    const kx = 70 + k * 15 + Math.floor(rnd(k) * 6), len = 8 + Math.floor(rnd(k + 3) * 16);
+    const sway = lv < 150 ? 2 : 0.3;
+    for (let j = 0; j < len; j++) px(kx + Math.round(Math.sin(j * 0.35 + t * 2 + k) * sway * j / len), 159 - j, j % 4 ? 12 : 13);
+  }
+  // crabs
+  for (let i = 0; i < 3; i++) {
+    const walking = lv > 150;
+    const cx = 100 + i * 45 + (walking ? Math.sin(t * 2.5 + i * 2) * 14 : 0);
+    crab(cx, 160, walking ? t : 0, i);
+  }
+  // Wren
+  let x = 30, fy = 88, pose = 'stand';
+  if (u > 0.4 && u < 1.2) pose = 'ring';
+  if (u >= 2.7 && u < 3.1) { const k = seg(u, 2.7, 3.1); x = lerp(30, 70, k); fy = lerp(88, 160, k) - Math.sin(k * Math.PI) * 14; pose = 'jump'; }
+  else if (u >= 3.1) { x = lerp(70, 116, seg(u, 3.1, 4)); fy = 160; pose = 'walk'; }
+  wren(x, fy, t, pose, false);
+  waves(36, 74, t - 24.5, 80, 1.2);
+  waves(36, 74, t - 25.0, 80, 1.2);
+  water(lv, t);
+  hud(tideLvl(lv), 2);
+  card('RING TWICE TO DRAIN IT', 12, 24.2, t);
+  fade(1 - seg(u, 0, 0.2));
+  fade(seg(u, 3.8, 4));
+}
+
+// 28–30 s : eel chase
+const BRIGHT = [1, 2, 3, 4, 5, 5, 6, 7, 7, 8, 11, 11, 13, 13, 15, 6];
+function sEel(t) {
+  const u = t - 28;
+  grad(0, H, [3, 2, 1, 0]);
+  for (let k = 0; k < 5; k++) { // light shafts
+    const x0 = k * 70 + 20 + Math.sin(t + k) * 6;
+    for (let y = 14; y < 120; y++) for (let w = 0; w < 10; w++) {
+      const x = Math.round(x0 + w + y * 0.4);
+      if (bay(x, y) < 6 - y / 24 && x >= 0 && x < W) buf[y * W + x] = Math.min(4, buf[y * W + x] + 1);
+    }
+  }
+  for (let i = 0; i < 8; i++) { // sunken columns, scrolling
+    const x = Math.round(((i * 52 - u * 60) % 416 + 416) % 416 - 48), h = 40 + Math.floor(rnd(i) * 50);
+    rect(x, H - h, 12, h, 0); rect(x - 3, H - h, 18, 4, 0);
+    if (rnd(i + 4) > 0.5) { rect(x + 12, H - h + 8, 20, 4, 0); }
+  }
+  rect(0, 12, W, 1, 5);
+  for (let x = 0; x < W; x++) px(x, 12 + Math.round(Math.sin(x * 0.2 + t * 3)), 4);
+  // Wren swimming with lantern
+  const wx = 190 + Math.sin(t * 2) * 6, wy = 92 + Math.sin(t * 3.3) * 4;
+  const lx = wx + 7, ly = wy - 4;
+  for (let y = Math.floor(ly - 36); y < ly + 36; y++) for (let x = Math.floor(lx - 36); x < lx + 36; x++) {
+    if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const d = Math.hypot(x - lx, y - ly) / 36;
+    if (d < 1 && bay(x, y) / 16 > d * d * 1.4 - 0.2) buf[y * W + x] = BRIGHT[buf[y * W + x]];
+  }
+  wren(wx, wy, t, Math.floor(t * 6) % 2 ? 'walk' : 'jump', false);
+  rect(lx - 1, ly - 2, 3, 4, 7); px(lx, ly - 3, 10);
+  // eel
+  const hx = 40 + u * 45, hy = 100;
+  for (let pass = 0; pass < 2; pass++) for (let i = 22; i >= 0; i--) {
+    const x = hx - i * 5, y = hy + Math.sin(i * 0.45 - t * 9) * 8 * Math.min(1, i / 4);
+    const r = Math.max(1.5, 6 - i * 0.2);
+    circ(x, y, r + (pass ? 0 : 1), pass ? (i % 3 ? 12 : 13) : 0);
+  }
+  circ(hx + 5, hy, 6, 0); circ(hx + 5, hy, 5, 12); rect(hx + 3, hy + 3, 8, 2, 13);
+  rect(hx + 6, hy - 3, 2, 2, 7);
+  if (Math.floor(t * 6) % 2) for (let k = 0; k < 3; k++) px(hx + 8 + k * 2, hy + 2, 6);
+  for (let k = 0; k < 10; k++) { // bubbles
+    const ph = (t * 0.9 + rnd(k)) % 1;
+    ring(wx + Math.sin(ph * 9 + k) * 3, wy - 10 - ph * 70, 1 + (k % 2), 5);
+  }
+  card('DODGE WHAT SWIMS', 22, 28.05, t);
+  fade(1 - seg(u, 0, 0.15));
+}
+
+// 30–32 s : five districts
+const DISTRICTS = [
+  ['BELFRY', [1, 14, 15]], ['KELPWOOD', [0, 1, 12]], ['CORAL NAVE', [1, 14, 15]], ['DOCKS', [0, 10, 8]], ['THE DEEP', [0, 0, 1]],
+];
+function sDistricts(t) {
+  const u = t - 30;
+  rect(0, 0, W, H, 0);
+  for (let i = 0; i < 5; i++) {
+    const k = ease(seg(u, i * 0.25, i * 0.25 + 0.3));
+    if (k <= 0) continue;
+    const x0 = i * 64, oy = Math.round(-H * (1 - k));
+    clip(x0 + 1, 0, x0 + 63, H);
+    const [name, cols] = DISTRICTS[i];
+    grad(oy, oy + H, cols, x0, x0 + 64);
+    const cx = x0 + 32;
+    if (i === 0) { rect(cx - 9, oy + 60, 18, 120, 1); roof(cx, oy + 36, oy + 60, 12, 1); rect(cx - 5, oy + 66, 10, 14, 0); bell(cx, oy + 67, Math.sin(t * 5) * 0.3, 0.42); }
+    if (i === 1) for (let s = 0; s < 7; s++) for (let j = 0; j < 120; j++) px(x0 + 6 + s * 9 + Math.sin(j * 0.08 + t * 2 + s) * 4, oy + 175 - j, j % 5 ? 12 : 13);
+    if (i === 2) for (let a = 0; a < 3; a++) { circ(cx, oy + 120, 30 - a * 8, [15, 9, 1][a]); rect(x0, oy + 120, 64, 60, 1); for (let c = 0; c < 6; c++) rect(x0 + 4 + c * 10, oy + 150 - (c % 3) * 6, 4, 30, c % 2 ? 15 : 9); }
+    if (i === 3) { rect(x0, oy + 130, 64, 4, 11); for (let p = 0; p < 4; p++) { rect(x0 + 6 + p * 16, oy + 130, 3, 50, 10); const fl = Math.floor(t * 8 + p) % 2; circ(x0 + 7 + p * 16, oy + 110, 3, fl ? 7 : 8); rect(x0 + 7 + p * 16, oy + 113, 1, 17, 10); } }
+    if (i === 4) { for (let e = 0; e < 6; e++) { const ex = x0 + 8 + rnd(e) * 48, ey = oy + 40 + rnd(e + 9) * 110; if (Math.floor(t * 2 + e) % 4) { rect(ex, ey, 2, 1, 7); rect(ex + 5, ey, 2, 1, 7); } } }
+    rect(x0, oy + 156, 64, 14, 0);
+    text(name, cx - tw(name) / 2, oy + 160, 6);
+    unclip();
+  }
+  for (let i = 1; i < 5; i++) rect(i * 64, 0, 1, H, 0);
+  card('5 DROWNED DISTRICTS', 14, 30.0, t);
+}
+
+// 32–34 s : the eye beneath
+function sEye(t) {
+  const u = t - 32;
+  const shake = t > 33.3 ? Math.round((rnd(Math.floor(t * 30)) - 0.5) * 6) : 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sc = Math.sin((x + shake) * 0.15 + Math.sin(y * 0.12) * 2) + Math.sin(y * 0.2 + x * 0.05);
+    buf[y * W + x] = bay(x, y) < (sc + 2) * 2 ? 1 : 0;
+  }
+  const open = ease(seg(u, 0.3, 1.0));
+  const ex = 160 + shake, ey = 82;
+  if (open > 0) for (let y = ey - 40; y < ey + 40; y++) for (let x = ex - 80; x < ex + 80; x++) {
+    const dx = x + 0.5 - ex, dy = y + 0.5 - ey;
+    const d = (dx / 72) ** 2 + (dy / (34 * open + 0.01)) ** 2;
+    if (d > 1.25) continue;
+    if (d > 1) { px(x, y, 9); continue; }
+    const r = Math.hypot(dx, dy);
+    let c = 2;
+    if (r < 27) c = r < 18 ? 7 : 8;
+    const pw = lerp(10, 2.5, seg(u, 1.0, 1.6));
+    if (Math.abs(dx) < pw * Math.sqrt(Math.max(0, 1 - (dy / 26) ** 2)) && r < 27) c = 0;
+    px(x, y, c);
+  }
+  if (open > 0.6) rect(ex - 12, ey - 14, 4, 3, 6);
+  typeC('WAKE WHAT SLEEPS BELOW', 150, 9, 32.4, t, 26, 2, true);
+  fade(1 - seg(u, 0, 0.3));
+  fade(seg(t, 33.75, 34), 6);
+}
+
+// 34–42 s : title + call to action
+const TITLE = 'TIDEBELL';
+function sTitle(t) {
+  const u = t - 34;
+  grad(0, 124, [0, 1, 14, 15]);
+  stars(t, 70, 70);
+  circ(286, 30, 11, 6); circ(282, 27, 2.5, 5); circ(290, 34, 3, 5);
+  for (let i = 0; i < 10; i++) { const x = i * 34 + Math.floor(rnd(i) * 10), h = 4 + Math.floor(rnd(i + 3) * 10); rect(x, 124 - h, 16, h, 1); }
+  grad(124, H, [3, 2, 1]);
+  for (let y = 126; y < H; y += 2) for (let k = 0; k < 4; k++) rect(Math.floor((rnd(y * 7 + k) * W + t * 10 * (k % 2 ? 1 : -1)) % W), y, 2 + Math.floor(rnd(y + k) * 6), 1, y < 145 ? 15 : 4);
+  rect(0, 124, W, 1, 5);
+  // splash
+  if (u < 1.8) for (let k = 0; k < 70; k++) {
+    const vx = (rnd(k) - 0.5) * 220, vy = -(50 + rnd(k + 70) * 110);
+    const x = 160 + vx * u, y = 124 + vy * u + 140 * u * u;
+    if (y < 124) rect(x, y, 2, 2, k % 3 ? 5 : 6);
+  }
+  // bell + rings
+  let ang = 0;
+  for (const rt of [34, 36, 38]) if (t > rt) { const d = t - rt; ang += 0.4 * Math.exp(-d * 1.2) * Math.sin(d * 7); }
+  for (const rt of [34, 36, 38]) waves(160, 22, t - rt, 90, 1.1);
+  const drop = Math.round((1 - ease(seg(u, 0.1, 0.45))) * -90);
+  bell(160, 6 + drop, ang, 0.85);
+  const ty = 40 + drop, tx = Math.round(160 - tw(TITLE, 4) / 2);
+  text(TITLE, tx + 2, ty + 3, 1, 4);
+  textOut(TITLE, tx, ty, 7, 4, r => r === 0 ? 6 : r < 3 ? 7 : 8);
+  if (t < 38) {
+    typeC('RING THE TIDE. RAISE THE TOWN.', 70, 5, 34.8, t, 26);
+    if (t > 36.0) textOut('A TIDE-BENDING PUZZLE ADVENTURE', 160 - tw('A TIDE-BENDING PUZZLE ADVENTURE') / 2, 96, 15);
+  } else {
+    const k = ease(seg(t, 38, 38.3));
+    const bw = Math.round(190 * k);
+    rect(160 - bw / 2, 78, bw, 46, 0);
+    rect(160 - bw / 2, 78, bw, 1, 7); rect(160 - bw / 2, 123, bw, 1, 7);
+    if (k >= 1) {
+      const blink = t > 39 && Math.floor(t * 2) % 2 === 0;
+      text('WISHLIST NOW', 160 - tw('WISHLIST NOW', 2) / 2, 84, blink ? 6 : 7, 2);
+      text('COMING JANUARY 2027', 160 - tw('COMING JANUARY 2027') / 2, 102, 6);
+      text('PC / MAC / LINUX', 160 - tw('PC / MAC / LINUX') / 2, 112, 15);
+    }
+  }
+  fade(1 - seg(u, 0, 0.5), 6);
+  fade(seg(t, 41.2, 42));
+}
+
+// ---------------------------------------------------------------------------
+const SCENES = [[0, sIdent], [4, sSea], [11, sTower], [17, sRaise], [24, sDrain], [28, sEel], [30, sDistricts], [32, sEye], [34, sTitle]];
+function drawFrame(t) {
+  t = cl(t, 0, DUR - 1e-6);
+  buf.fill(0); solid.fill(0); unclip();
+  let fn = SCENES[0][1];
+  for (const [s, f] of SCENES) if (t >= s) fn = f;
+  fn(t);
+  const d = img.data;
+  for (let i = 0, j = 0; i < W * H; i++, j += 4) { const c = PAL[buf[i]]; d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+}
+window.drawFrame = drawFrame;
+
+// Live preview (skipped when rendered with ?render=1)
+if (!/render=1/.test(location.search)) {
+  let start = performance.now(), audio = null;
+  const loop = now => { drawFrame(((now - start) / 1000) % DUR); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  cv.addEventListener('click', () => {
+    if (!audio) { audio = new Audio('theme.wav'); audio.loop = true; }
+    audio.currentTime = 0; audio.play().catch(() => {}); start = performance.now();
+    document.getElementById('hint').textContent = 'playing — click to restart';
+  });
+} else {
+  document.getElementById('hint').remove();
+}
+</script>
+</body>
+</html>
