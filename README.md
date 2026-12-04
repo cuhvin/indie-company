@@ -91,8 +91,7 @@ Then type your request into the **producer** pane, for example:
 > We're launching our first game next month. Make the launch trailer and store page.
 
 Baseline (single AI, one prompt): run it in an **isolated folder**. At the repo root, Claude Code would
-auto-load `CLAUDE.md` → `AGENTS.md` and see the team's rules. The first baseline run did exactly that and is
-kept as `baseline/out-with-studio-rules/`.
+auto-load `CLAUDE.md` → `AGENTS.md` and see the team's rules, which would make the comparison unfair.
 ```bash
 mkdir -p ../indie-company-baseline/{scripts,baseline/out} && cd ../indie-company-baseline
 cp ../indie-company/baseline/PROMPT.md baseline/
@@ -103,6 +102,6 @@ claude --permission-mode acceptEdits "$(cat baseline/PROMPT.md)"   # send no fol
 
 ## Results
 - Team output: `output/final/` (trailer, store page, release notes) and `reviews/` (the review loop)
-- Baseline output: `baseline/out/` (clean, isolated) and `baseline/out-with-studio-rules/` (accidentally saw `AGENTS.md`)
+- Baseline output: `baseline/out/` (one prompt, isolated folder)
 - Comparison: [COMPARISON.md](COMPARISON.md)
 - Demo video: _link_
